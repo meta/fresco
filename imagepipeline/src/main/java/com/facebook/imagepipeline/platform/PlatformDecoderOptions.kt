@@ -26,6 +26,7 @@ class PlatformDecoderOptions(
     // BitmapFactory.decodeByteArray (avoiding ByteArrayInputStream + decodeStream overhead) on the
     // pool-free path. Only applies when no BitmapPool is configured. Defaults to false.
     val preferByteArrayDecode: Boolean = false,
+    val enableSampledDecodeRetry: Boolean = false,
 ) {
   fun interface DecoderErrorReporter {
     fun reportError(category: String, message: String, cause: Throwable?)

@@ -33,6 +33,7 @@ dependencies {
 
     implementation GradleDeps.Kotlin.stdlib
 
+    testImplementation Deps.AndroidX.androidxAnnotation
     testImplementation Deps.AndroidX.legacySupportCoreUtils
     testImplementation Deps.jsr305
     testImplementation Deps.inferAnnotation

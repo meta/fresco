@@ -13,6 +13,7 @@ import android.graphics.BitmapRegionDecoder
 import android.graphics.ColorSpace
 import android.graphics.Rect
 import android.os.Build
+import androidx.annotation.RequiresApi
 import androidx.core.util.Pools
 import com.facebook.common.memory.MemoryTrimType
 import com.facebook.imagepipeline.memory.BitmapPool
@@ -34,6 +35,7 @@ import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [Build.VERSION_CODES.P])
+@RequiresApi(Build.VERSION_CODES.P)
 class DefaultRawBitmapDecoderTest {
 
   @Test
@@ -192,13 +194,13 @@ class DefaultRawBitmapDecoderTest {
   }
 
   @Test
-  fun decodeByteArray_rejectedOptions_retriesWithoutOptionsAndReleasesBuffer() {
+  fun decodeByteArray_rejectedOptions_retriesWithSafeSampledDefaultsAndReleasesBuffer() {
     val rejection = IllegalArgumentException("invalid options")
     val fallback = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
     val buffer = ByteBuffer.allocate(128)
     val bufferPool = RecordingBufferPool(buffer)
     val decoder = createDecoder(
-        PlatformDecoderOptions(preferByteArrayDecode = true),
+        PlatformDecoderOptions(preferByteArrayDecode = true, enableSampledDecodeRetry = true),
         bufferPool,
     )
 
@@ -212,10 +214,18 @@ class DefaultRawBitmapDecoderTest {
           ),
       )
           .thenThrow(rejection)
-      whenever(BitmapFactory.decodeByteArray(any<ByteArray>(), any<Int>(), any<Int>()))
-          .thenReturn(fallback)
+          .thenAnswer { invocation ->
+            val options = invocation.getArgument<BitmapFactory.Options>(3)
+            assertThat(options.inSampleSize).isEqualTo(4)
+            assertThat(options.inPreferredConfig).isEqualTo(Bitmap.Config.ARGB_8888)
+            assertThat(options.inPreferredColorSpace).isNull()
+            assertThat(options.inMutable).isFalse()
+            assertThat(options.inBitmap).isNull()
+            assertThat(options.inTempStorage).isNull()
+            fallback
+          }
 
-      val result = decoder.decode(byteArrayOf(1), 0, 1, Bitmap.Config.ARGB_8888, 1, null)
+      val result = decoder.decode(byteArrayOf(1), 0, 1, Bitmap.Config.RGB_565, 4, null)
 
       assertThat(result).isSameAs(fallback)
     }
@@ -231,6 +241,7 @@ class DefaultRawBitmapDecoderTest {
             catchNativeDecoderErrors = true,
             errorReporter = reporter,
             preferByteArrayDecode = true,
+            enableSampledDecodeRetry = true,
         ),
     )
 
@@ -244,10 +255,9 @@ class DefaultRawBitmapDecoderTest {
           ),
       )
           .thenThrow(rejection)
-      whenever(BitmapFactory.decodeByteArray(any<ByteArray>(), any<Int>(), any<Int>()))
           .thenReturn(null)
 
-      val result = decoder.decode(byteArrayOf(1), 0, 1, Bitmap.Config.ARGB_8888, 1, null)
+      val result = decoder.decode(byteArrayOf(1), 0, 1, Bitmap.Config.ARGB_8888, 4, null)
 
       assertThat(result).isNull()
     }
@@ -255,6 +265,898 @@ class DefaultRawBitmapDecoderTest {
         .containsExactly(
             ErrorReport("NATIVE_DECODER_ERROR", "Native decoder error", rejection),
         )
+  }
+
+  @Test
+  fun decodeByteArray_repeatedRejection_throwsAndReleasesBuffer() {
+    val rejection = IllegalArgumentException("invalid options")
+    val buffer = ByteBuffer.allocate(128)
+    val bufferPool = RecordingBufferPool(buffer)
+    val decoder = createDecoder(
+        PlatformDecoderOptions(preferByteArrayDecode = true, enableSampledDecodeRetry = true),
+        bufferPool,
+    )
+
+    mockStatic(BitmapFactory::class.java).use {
+      whenever(
+          BitmapFactory.decodeByteArray(
+              any<ByteArray>(),
+              any<Int>(),
+              any<Int>(),
+              any<BitmapFactory.Options>(),
+          ),
+      )
+          .thenThrow(rejection)
+
+      assertThatThrownBy {
+            decoder.decode(byteArrayOf(1), 0, 1, Bitmap.Config.ARGB_8888, 4, null)
+          }
+          .isSameAs(rejection)
+    }
+    assertThat(bufferPool.released).containsExactly(buffer)
+  }
+
+  @Test
+  fun decodeStream_rejectedReuse_retriesWithSafeSampledDefaults() {
+    val pooledBitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.RGB_565)
+    val bitmapPool = RecordingBitmapPool(pooledBitmap)
+    val buffer = ByteBuffer.allocate(128)
+    val bufferPool = RecordingBufferPool(buffer)
+    val fallback = Bitmap.createBitmap(1, 1, Bitmap.Config.RGB_565)
+    val displayP3 = ColorSpace.get(ColorSpace.Named.DISPLAY_P3)
+    val options =
+        decodeOptions(width = 4000, height = 3000).apply {
+          inSampleSize = 4
+          inPreferredConfig = Bitmap.Config.RGB_565
+        }
+    val decoder = createDecoder(
+        PlatformDecoderOptions(forceSrgbColorSpace = false, enableSampledDecodeRetry = true),
+        bufferPool,
+        bitmapPool,
+        { _, _, _ -> 2 },
+    )
+    val input = ByteArrayInputStream(byteArrayOf(1, 2))
+    var attempts = 0
+
+    mockStatic(BitmapFactory::class.java).use {
+      whenever(
+          BitmapFactory.decodeStream(
+              any<InputStream>(),
+              isNull(),
+              any<BitmapFactory.Options>(),
+          ),
+      )
+          .thenAnswer { invocation ->
+            attempts++
+            val stream = invocation.getArgument<InputStream>(0)
+            val decodeOptions = invocation.getArgument<BitmapFactory.Options>(2)
+            assertThat(decodeOptions.inSampleSize).isEqualTo(4)
+            assertThat(stream.read()).isEqualTo(1)
+            if (attempts == 1) {
+              assertThat(decodeOptions.inPreferredConfig).isEqualTo(Bitmap.Config.RGB_565)
+              assertThat(decodeOptions.inPreferredColorSpace).isEqualTo(displayP3)
+              assertThat(decodeOptions.inBitmap).isSameAs(pooledBitmap)
+              throw IllegalArgumentException("incompatible reuse bitmap")
+            }
+            assertThat(decodeOptions).isNotSameAs(options)
+            assertThat(decodeOptions.inPreferredConfig).isEqualTo(Bitmap.Config.ARGB_8888)
+            assertThat(decodeOptions.inPreferredColorSpace).isNull()
+            assertThat(decodeOptions.inBitmap).isNull()
+            assertThat(decodeOptions.inTempStorage).isNull()
+            fallback
+          }
+
+      assertThat(decoder.decode(input, options, null, displayP3)).isSameAs(fallback)
+    }
+    assertThat(attempts).isEqualTo(2)
+    assertThat(bitmapPool.released).containsExactly(pooledBitmap)
+    assertThat(bufferPool.released).containsExactly(buffer)
+  }
+
+  @Test
+  fun decodeStream_repeatedRejection_honorsErrorGateAndReleasesResources() {
+    for (catchErrors in listOf(false, true)) {
+      val firstError = IllegalArgumentException("incompatible reuse bitmap")
+      val retryError = IllegalArgumentException("fallback decode rejected")
+      val reporter = RecordingErrorReporter()
+      val pooledBitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+      val bitmapPool = RecordingBitmapPool(pooledBitmap)
+      val buffer = ByteBuffer.allocate(128)
+      val bufferPool = RecordingBufferPool(buffer)
+      val decoder = createDecoder(
+          PlatformDecoderOptions(
+              catchNativeDecoderErrors = catchErrors,
+              errorReporter = reporter,
+              enableSampledDecodeRetry = true,
+          ),
+          bufferPool,
+          bitmapPool,
+          { _, _, _ -> 4 },
+      )
+      val input = ByteArrayInputStream(byteArrayOf(1))
+      val options = decodeOptions(width = 4000, height = 3000).apply { inSampleSize = 4 }
+
+      mockStatic(BitmapFactory::class.java).use {
+        whenever(
+            BitmapFactory.decodeStream(
+                any<InputStream>(),
+                isNull(),
+                any<BitmapFactory.Options>(),
+            ),
+        )
+            .thenThrow(firstError)
+            .thenThrow(retryError)
+        whenever(BitmapFactory.decodeStream(any<InputStream>())).thenThrow(retryError)
+
+        if (catchErrors) {
+          assertThat(decoder.decode(input, options, null, null)).isNull()
+          assertThat(reporter.reports)
+              .containsExactly(
+                  ErrorReport("NATIVE_DECODER_ERROR", "Native decoder error", retryError),
+              )
+        } else {
+          assertThatThrownBy { decoder.decode(input, options, null, null) }.isSameAs(retryError)
+          assertThat(reporter.reports).isEmpty()
+        }
+      }
+      assertThat(bitmapPool.released).containsExactly(pooledBitmap)
+      assertThat(bufferPool.released).containsExactly(buffer)
+    }
+  }
+
+  @Test
+  fun decodeByteArray_retryErrors_preserveOomAndHonorNativeErrorGate() {
+    for (error in
+        listOf(
+            IllegalStateException("decoder failure"),
+            OutOfMemoryError("fallback allocation"),
+            UnsatisfiedLinkError("decoder"),
+            AssertionError("fatal decoder error"),
+        )) {
+      for (catchErrors in listOf(false, true)) {
+        val reporter = RecordingErrorReporter()
+        val buffer = ByteBuffer.allocate(128)
+        val bufferPool = RecordingBufferPool(buffer)
+        val decoder = createDecoder(
+            PlatformDecoderOptions(
+                catchNativeDecoderErrors = catchErrors,
+                errorReporter = reporter,
+                preferByteArrayDecode = true,
+                enableSampledDecodeRetry = true,
+            ),
+            bufferPool,
+        )
+
+        mockStatic(BitmapFactory::class.java).use {
+          whenever(
+              BitmapFactory.decodeByteArray(
+                  any<ByteArray>(),
+                  any<Int>(),
+                  any<Int>(),
+                  any<BitmapFactory.Options>(),
+              ),
+          )
+              .thenThrow(IllegalArgumentException("invalid options"))
+              .thenThrow(error)
+          whenever(BitmapFactory.decodeByteArray(any<ByteArray>(), any<Int>(), any<Int>()))
+              .thenAnswer { throw AssertionError("Unexpected legacy retry") }
+
+          if (catchErrors && (error is LinkageError || error is RuntimeException)) {
+            assertThat(decoder.decode(byteArrayOf(1), 0, 1, Bitmap.Config.ARGB_8888, 4, null))
+                .isNull()
+            assertThat(reporter.reports)
+                .containsExactly(ErrorReport("NATIVE_DECODER_ERROR", "Native decoder error", error))
+          } else {
+            assertThatThrownBy {
+                  decoder.decode(byteArrayOf(1), 0, 1, Bitmap.Config.ARGB_8888, 4, null)
+                }
+                .isSameAs(error)
+            assertThat(reporter.reports).isEmpty()
+          }
+        }
+        assertThat(bufferPool.released).containsExactly(buffer)
+      }
+    }
+  }
+
+  @Test
+  fun decodeStream_retryErrors_preserveOomAndHonorNativeErrorGate() {
+    for (error in
+        listOf(
+            IllegalStateException("decoder failure"),
+            OutOfMemoryError("fallback allocation"),
+            UnsatisfiedLinkError("decoder"),
+            AssertionError("fatal decoder error"),
+        )) {
+      for (catchErrors in listOf(false, true)) {
+        val reporter = RecordingErrorReporter()
+        val pooledBitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+        val bitmapPool = RecordingBitmapPool(pooledBitmap)
+        val buffer = ByteBuffer.allocate(128)
+        val bufferPool = RecordingBufferPool(buffer)
+        val decoder = createDecoder(
+            PlatformDecoderOptions(
+                catchNativeDecoderErrors = catchErrors,
+                errorReporter = reporter,
+                enableSampledDecodeRetry = true,
+            ),
+            bufferPool,
+            bitmapPool,
+            { _, _, _ -> 4 },
+        )
+        val input = ByteArrayInputStream(byteArrayOf(1))
+        val options = decodeOptions(width = 4000, height = 3000).apply { inSampleSize = 4 }
+
+        mockStatic(BitmapFactory::class.java).use {
+          whenever(
+              BitmapFactory.decodeStream(
+                  any<InputStream>(),
+                  isNull(),
+                  any<BitmapFactory.Options>(),
+              ),
+          )
+              .thenThrow(IllegalArgumentException("incompatible reuse bitmap"))
+              .thenThrow(error)
+          whenever(BitmapFactory.decodeStream(any<InputStream>())).thenAnswer {
+            throw AssertionError("Unexpected legacy retry")
+          }
+
+          if (catchErrors && (error is LinkageError || error is RuntimeException)) {
+            assertThat(decoder.decode(input, options, null, null)).isNull()
+            assertThat(reporter.reports)
+                .containsExactly(ErrorReport("NATIVE_DECODER_ERROR", "Native decoder error", error))
+          } else {
+            assertThatThrownBy { decoder.decode(input, options, null, null) }.isSameAs(error)
+            assertThat(reporter.reports).isEmpty()
+          }
+        }
+        assertThat(bitmapPool.released).containsExactly(pooledBitmap)
+        assertThat(bufferPool.released).containsExactly(buffer)
+      }
+    }
+  }
+
+  @Test
+  fun decodeByteArray_sampledRejectionOrNull_attemptsOneFinalLegacyDecode() {
+    for (rejectSample in listOf(false, true)) {
+      val firstError = IllegalArgumentException("original options")
+      val fallback = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+      val buffer = ByteBuffer.allocate(128)
+      val bufferPool = RecordingBufferPool(buffer)
+      val input = byteArrayOf(10, 20, 30)
+      val decoder = createDecoder(
+          PlatformDecoderOptions(preferByteArrayDecode = true, enableSampledDecodeRetry = true),
+          bufferPool,
+      )
+      var attempts = 0
+
+      mockStatic(BitmapFactory::class.java).use {
+        whenever(
+            BitmapFactory.decodeByteArray(
+                any<ByteArray>(),
+                any<Int>(),
+                any<Int>(),
+                any<BitmapFactory.Options>(),
+            ),
+        )
+            .thenAnswer { invocation ->
+              attempts++
+              assertThat(invocation.getArgument<ByteArray>(0)).isSameAs(input)
+              assertThat(invocation.getArgument<Int>(1)).isEqualTo(1)
+              assertThat(invocation.getArgument<Int>(2)).isEqualTo(1)
+              if (attempts == 1) throw firstError
+              val options = invocation.getArgument<BitmapFactory.Options>(3)
+              assertThat(options.inSampleSize).isEqualTo(4)
+              assertThat(options.inBitmap).isNull()
+              assertThat(options.inTempStorage).isNull()
+              if (rejectSample) throw IllegalArgumentException("sample rejected")
+              null
+            }
+        whenever(BitmapFactory.decodeByteArray(any<ByteArray>(), any<Int>(), any<Int>()))
+            .thenAnswer { invocation ->
+              attempts++
+              assertThat(invocation.getArgument<ByteArray>(0)).isSameAs(input)
+              assertThat(invocation.getArgument<Int>(1)).isEqualTo(1)
+              assertThat(invocation.getArgument<Int>(2)).isEqualTo(1)
+              fallback
+            }
+
+        assertThat(decoder.decode(input, 1, 1, Bitmap.Config.RGB_565, 4, null)).isSameAs(fallback)
+      }
+      assertThat(attempts).isEqualTo(3)
+      assertThat(bufferPool.released).containsExactly(buffer)
+    }
+  }
+
+  @Test
+  fun decodeStream_sampledRejectionOrNull_rewindsBeforeBothRetries() {
+    for (rejectSample in listOf(false, true)) {
+      val firstError = IllegalArgumentException("incompatible reuse")
+      val pooledBitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+      val bitmapPool = RecordingBitmapPool(pooledBitmap)
+      val buffer = ByteBuffer.allocate(128)
+      val bufferPool = RecordingBufferPool(buffer)
+      val fallback = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+      val decoder = createDecoder(
+          PlatformDecoderOptions(enableSampledDecodeRetry = true),
+          bufferPool,
+          bitmapPool,
+          { _, _, _ -> 4 },
+      )
+      var resets = 0
+      val input =
+          object : ByteArrayInputStream(byteArrayOf(10, 20, 30)) {
+            override fun reset() {
+              resets++
+              super.reset()
+            }
+          }
+      val options = decodeOptions(4000, 3000).apply { inSampleSize = 4 }
+      var attempts = 0
+
+      mockStatic(BitmapFactory::class.java).use {
+        whenever(
+            BitmapFactory.decodeStream(
+                any<InputStream>(),
+                isNull(),
+                any<BitmapFactory.Options>(),
+            ),
+        )
+            .thenAnswer { invocation ->
+              attempts++
+              assertThat(invocation.getArgument<InputStream>(0).readBytes())
+                  .containsExactly(10, 20, 30)
+              if (attempts == 1) throw firstError
+              assertThat(resets).isEqualTo(1)
+              val sampledOptions = invocation.getArgument<BitmapFactory.Options>(2)
+              assertThat(sampledOptions).isNotSameAs(options)
+              assertThat(sampledOptions.inSampleSize).isEqualTo(4)
+              assertThat(sampledOptions.inBitmap).isNull()
+              assertThat(sampledOptions.inTempStorage).isNull()
+              if (rejectSample) throw IllegalArgumentException("sample rejected")
+              null
+            }
+        whenever(BitmapFactory.decodeStream(any<InputStream>())).thenAnswer { invocation ->
+          attempts++
+          assertThat(resets).isEqualTo(2)
+          assertThat(invocation.getArgument<InputStream>(0).readBytes()).containsExactly(10, 20, 30)
+          fallback
+        }
+
+        assertThat(decoder.decode(input, options, null, null)).isSameAs(fallback)
+      }
+      assertThat(attempts).isEqualTo(3)
+      assertThat(resets).isEqualTo(2)
+      assertThat(bitmapPool.released).containsExactly(pooledBitmap)
+      assertThat(bufferPool.released).containsExactly(buffer)
+    }
+  }
+
+  @Test
+  fun decodeStream_retryResetFailure_preservesOriginalRejectionAndReleasesOnce() {
+    for (failedReset in 1..2) {
+      val firstError = IllegalArgumentException("incompatible reuse")
+      val pooledBitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+      val bitmapPool = RecordingBitmapPool(pooledBitmap)
+      val buffer = ByteBuffer.allocate(128)
+      val bufferPool = RecordingBufferPool(buffer)
+      val reporter = RecordingErrorReporter()
+      val decoder = createDecoder(
+          PlatformDecoderOptions(
+              enableSampledDecodeRetry = true,
+              catchNativeDecoderErrors = true,
+              errorReporter = reporter,
+          ),
+          bufferPool,
+          bitmapPool,
+          { _, _, _ -> 4 },
+      )
+      var resets = 0
+      val input =
+          object : ByteArrayInputStream(byteArrayOf(1)) {
+            override fun reset() {
+              if (++resets == failedReset) throw java.io.IOException("not rewindable")
+              super.reset()
+            }
+          }
+      var attempts = 0
+      mockStatic(BitmapFactory::class.java).use {
+        whenever(
+            BitmapFactory.decodeStream(
+                any<InputStream>(),
+                isNull(),
+                any<BitmapFactory.Options>(),
+            ),
+        )
+            .thenAnswer {
+              attempts++
+              if (attempts == 1) throw firstError
+              null
+            }
+        whenever(BitmapFactory.decodeStream(any<InputStream>())).thenAnswer {
+          error("Decode attempted after reset failure")
+        }
+
+        assertThatThrownBy {
+              decoder.decode(
+                  input,
+                  decodeOptions(4000, 3000).apply { inSampleSize = 4 },
+                  null,
+                  null,
+              )
+            }
+            .isSameAs(firstError)
+      }
+      assertThat(attempts).isEqualTo(failedReset)
+      assertThat(resets).isEqualTo(failedReset)
+      assertThat(reporter.reports).isEmpty()
+      assertThat(bitmapPool.released).containsExactly(pooledBitmap)
+      assertThat(bufferPool.released).containsExactly(buffer)
+    }
+  }
+
+  @Test
+  fun decodeByteArray_control_usesOnlyLegacyFallbackAndPreservesNullSemantics() {
+    for (catchErrors in listOf(false, true)) {
+      for (returnsNull in listOf(false, true)) {
+        val firstError = IllegalArgumentException("original options")
+        val fallback = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+        val reporter = RecordingErrorReporter()
+        val buffer = ByteBuffer.allocate(128)
+        val bufferPool = RecordingBufferPool(buffer)
+        val decoder = createDecoder(
+            PlatformDecoderOptions(
+                preferByteArrayDecode = true,
+                catchNativeDecoderErrors = catchErrors,
+                errorReporter = reporter,
+            ),
+            bufferPool,
+        )
+        var optionsAttempts = 0
+        var legacyAttempts = 0
+        mockStatic(BitmapFactory::class.java).use {
+          whenever(
+              BitmapFactory.decodeByteArray(
+                  any<ByteArray>(),
+                  any<Int>(),
+                  any<Int>(),
+                  any<BitmapFactory.Options>(),
+              ),
+          )
+              .thenAnswer {
+                optionsAttempts++
+                throw firstError
+              }
+          whenever(BitmapFactory.decodeByteArray(any<ByteArray>(), any<Int>(), any<Int>()))
+              .thenAnswer {
+                legacyAttempts++
+                if (returnsNull) null else fallback
+              }
+
+          if (returnsNull && !catchErrors) {
+            assertThatThrownBy {
+                  decoder.decode(byteArrayOf(1), 0, 1, Bitmap.Config.ARGB_8888, 4, null)
+                }
+                .isSameAs(firstError)
+          } else {
+            assertThat(decoder.decode(byteArrayOf(1), 0, 1, Bitmap.Config.ARGB_8888, 4, null))
+                .isSameAs(if (returnsNull) null else fallback)
+          }
+        }
+        assertThat(optionsAttempts).isEqualTo(1)
+        assertThat(legacyAttempts).isEqualTo(1)
+        assertThat(bufferPool.released).containsExactly(buffer)
+        if (returnsNull && catchErrors) {
+          assertThat(reporter.reports)
+              .containsExactly(
+                  ErrorReport("NATIVE_DECODER_ERROR", "Native decoder error", firstError),
+              )
+        } else {
+          assertThat(reporter.reports).isEmpty()
+        }
+      }
+    }
+  }
+
+  @Test
+  fun decodeStream_control_usesOnlyLegacyFallbackAndAlwaysThrowsForNull() {
+    for (catchErrors in listOf(false, true)) {
+      for (returnsNull in listOf(false, true)) {
+        val firstError = IllegalArgumentException("incompatible reuse")
+        val fallback = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+        val pooledBitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+        val bitmapPool = RecordingBitmapPool(pooledBitmap)
+        val buffer = ByteBuffer.allocate(128)
+        val bufferPool = RecordingBufferPool(buffer)
+        val reporter = RecordingErrorReporter()
+        val decoder = createDecoder(
+            PlatformDecoderOptions(
+                catchNativeDecoderErrors = catchErrors,
+                errorReporter = reporter,
+            ),
+            bufferPool,
+            bitmapPool,
+            { _, _, _ -> 4 },
+        )
+        val input = ByteArrayInputStream(byteArrayOf(10, 20))
+        var optionsAttempts = 0
+        var legacyAttempts = 0
+        mockStatic(BitmapFactory::class.java).use {
+          whenever(
+              BitmapFactory.decodeStream(
+                  any<InputStream>(),
+                  isNull(),
+                  any<BitmapFactory.Options>(),
+              ),
+          )
+              .thenAnswer { invocation ->
+                optionsAttempts++
+                assertThat(invocation.getArgument<InputStream>(0).readBytes())
+                    .containsExactly(10, 20)
+                throw firstError
+              }
+          whenever(BitmapFactory.decodeStream(any<InputStream>())).thenAnswer { invocation ->
+            legacyAttempts++
+            assertThat(invocation.getArgument<InputStream>(0).readBytes()).containsExactly(10, 20)
+            if (returnsNull) null else fallback
+          }
+
+          if (returnsNull) {
+            assertThatThrownBy { decoder.decode(input, decodeOptions(4000, 3000), null, null) }
+                .isSameAs(firstError)
+          } else {
+            assertThat(decoder.decode(input, decodeOptions(4000, 3000), null, null))
+                .isSameAs(fallback)
+          }
+        }
+        assertThat(optionsAttempts).isEqualTo(1)
+        assertThat(legacyAttempts).isEqualTo(1)
+        assertThat(reporter.reports).isEmpty()
+        assertThat(bitmapPool.released).containsExactly(pooledBitmap)
+        assertThat(bufferPool.released).containsExactly(buffer)
+      }
+    }
+  }
+
+  @Test
+  fun retryControl_legacyExceptionsEscapeWithoutAddedContainment() {
+    for (byteArrayPath in listOf(false, true)) {
+      for (catchErrors in listOf(false, true)) {
+        for (failure in
+            listOf(
+                IllegalStateException("legacy failure"),
+                UnsatisfiedLinkError("decoder"),
+                OutOfMemoryError("allocation"),
+                AssertionError("fatal"),
+            )) {
+          val reporter = RecordingErrorReporter()
+          val buffer = ByteBuffer.allocate(128)
+          val bufferPool = RecordingBufferPool(buffer)
+          val pooledBitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+          val bitmapPool = RecordingBitmapPool(pooledBitmap)
+          val decoder = createDecoder(
+              PlatformDecoderOptions(
+                  preferByteArrayDecode = byteArrayPath,
+                  catchNativeDecoderErrors = catchErrors,
+                  errorReporter = reporter,
+              ),
+              bufferPool,
+              if (byteArrayPath) null else bitmapPool,
+              if (byteArrayPath) null else { _, _, _ -> 4 },
+          )
+          var attempts = 0
+          mockStatic(BitmapFactory::class.java).use {
+            whenever(
+                BitmapFactory.decodeByteArray(
+                    any<ByteArray>(),
+                    any<Int>(),
+                    any<Int>(),
+                    any<BitmapFactory.Options>(),
+                ),
+            )
+                .thenAnswer {
+                  attempts++
+                  throw IllegalArgumentException("options")
+                }
+            whenever(
+                BitmapFactory.decodeStream(
+                    any<InputStream>(),
+                    isNull(),
+                    any<BitmapFactory.Options>(),
+                ),
+            )
+                .thenAnswer {
+                  attempts++
+                  throw IllegalArgumentException("reuse")
+                }
+            whenever(BitmapFactory.decodeByteArray(any<ByteArray>(), any<Int>(), any<Int>()))
+                .thenAnswer {
+                  attempts++
+                  throw failure
+                }
+            whenever(BitmapFactory.decodeStream(any<InputStream>())).thenAnswer {
+              attempts++
+              throw failure
+            }
+
+            assertThatThrownBy {
+                  if (byteArrayPath) {
+                    decoder.decode(byteArrayOf(1), 0, 1, Bitmap.Config.ARGB_8888, 4, null)
+                  } else {
+                    decoder.decode(
+                        ByteArrayInputStream(byteArrayOf(1)),
+                        decodeOptions(4000, 3000),
+                        null,
+                        null,
+                    )
+                  }
+                }
+                .isSameAs(failure)
+          }
+          assertThat(attempts).isEqualTo(2)
+          assertThat(reporter.reports).isEmpty()
+          assertThat(bufferPool.released).containsExactly(buffer)
+          assertThat(bitmapPool.released)
+              .isEqualTo(if (byteArrayPath) emptyList() else listOf(pooledBitmap))
+        }
+      }
+    }
+  }
+
+  @Test
+  fun sampledRetry_exhaustionHonorsErrorGateAndPreservesFailureIdentity() {
+    for (byteArrayPath in listOf(false, true)) {
+      for (catchErrors in listOf(false, true)) {
+        for (finalThrows in listOf(false, true)) {
+          val firstError = IllegalArgumentException("original options")
+          val finalError = IllegalArgumentException("legacy rejected")
+          val expectedError = if (finalThrows) finalError else firstError
+          val reporter = RecordingErrorReporter()
+          val buffer = ByteBuffer.allocate(128)
+          val bufferPool = RecordingBufferPool(buffer)
+          val pooledBitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+          val bitmapPool = RecordingBitmapPool(pooledBitmap)
+          val decoder = createDecoder(
+              PlatformDecoderOptions(
+                  preferByteArrayDecode = byteArrayPath,
+                  enableSampledDecodeRetry = true,
+                  catchNativeDecoderErrors = catchErrors,
+                  errorReporter = reporter,
+              ),
+              bufferPool,
+              if (byteArrayPath) null else bitmapPool,
+              if (byteArrayPath) null else { _, _, _ -> 4 },
+          )
+          var attempts = 0
+          mockStatic(BitmapFactory::class.java).use {
+            whenever(
+                BitmapFactory.decodeByteArray(
+                    any<ByteArray>(),
+                    any<Int>(),
+                    any<Int>(),
+                    any<BitmapFactory.Options>(),
+                ),
+            )
+                .thenAnswer {
+                  if (++attempts == 1) throw firstError
+                  null
+                }
+            whenever(
+                BitmapFactory.decodeStream(
+                    any<InputStream>(),
+                    isNull(),
+                    any<BitmapFactory.Options>(),
+                ),
+            )
+                .thenAnswer {
+                  if (++attempts == 1) throw firstError
+                  null
+                }
+            whenever(BitmapFactory.decodeByteArray(any<ByteArray>(), any<Int>(), any<Int>()))
+                .thenAnswer {
+                  attempts++
+                  if (finalThrows) throw finalError
+                  null
+                }
+            whenever(BitmapFactory.decodeStream(any<InputStream>())).thenAnswer {
+              attempts++
+              if (finalThrows) throw finalError
+              null
+            }
+
+            val decode = {
+              if (byteArrayPath) {
+                decoder.decode(byteArrayOf(1), 0, 1, Bitmap.Config.ARGB_8888, 4, null)
+              } else {
+                decoder.decode(
+                    ByteArrayInputStream(byteArrayOf(1)),
+                    decodeOptions(4000, 3000).apply { inSampleSize = 4 },
+                    null,
+                    null,
+                )
+              }
+            }
+            if (catchErrors && (byteArrayPath || finalThrows)) {
+              assertThat(decode()).isNull()
+              assertThat(reporter.reports)
+                  .containsExactly(
+                      ErrorReport("NATIVE_DECODER_ERROR", "Native decoder error", expectedError),
+                  )
+            } else {
+              assertThatThrownBy { decode() }.isSameAs(expectedError)
+              assertThat(reporter.reports).isEmpty()
+            }
+          }
+          assertThat(attempts).isEqualTo(3)
+          assertThat(bufferPool.released).containsExactly(buffer)
+          assertThat(bitmapPool.released)
+              .isEqualTo(if (byteArrayPath) emptyList() else listOf(pooledBitmap))
+        }
+      }
+    }
+  }
+
+  @Test
+  fun decodeByteArray_unsampledRetry_usesOnlyLegacyFallback() {
+    for (sampleSize in listOf(1, 0, -1)) {
+      for (catchErrors in listOf(false, true)) {
+        for (outcome in 0..2) {
+          val originalError = IllegalArgumentException("original options")
+          val legacyError = IllegalArgumentException("legacy rejected")
+          val fallback = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+          val reporter = RecordingErrorReporter()
+          val buffer = ByteBuffer.allocate(128)
+          val bufferPool = RecordingBufferPool(buffer)
+          val decoder = createDecoder(
+              PlatformDecoderOptions(
+                  preferByteArrayDecode = true,
+                  enableSampledDecodeRetry = true,
+                  catchNativeDecoderErrors = catchErrors,
+                  errorReporter = reporter,
+              ),
+              bufferPool,
+          )
+          var optionsAttempts = 0
+          var legacyAttempts = 0
+          mockStatic(BitmapFactory::class.java).use {
+            whenever(
+                BitmapFactory.decodeByteArray(
+                    any<ByteArray>(),
+                    any<Int>(),
+                    any<Int>(),
+                    any<BitmapFactory.Options>(),
+                ),
+            )
+                .thenAnswer {
+                  optionsAttempts++
+                  throw originalError
+                }
+            whenever(BitmapFactory.decodeByteArray(any<ByteArray>(), any<Int>(), any<Int>()))
+                .thenAnswer {
+                  legacyAttempts++
+                  when (outcome) {
+                    0 -> fallback
+                    1 -> null
+                    else -> throw legacyError
+                  }
+                }
+            val decode = {
+              decoder.decode(byteArrayOf(1), 0, 1, Bitmap.Config.ARGB_8888, sampleSize, null)
+            }
+            if (outcome == 0) {
+              assertThat(decode()).isSameAs(fallback)
+              assertThat(reporter.reports).isEmpty()
+            } else {
+              val expectedError = if (outcome == 1) originalError else legacyError
+              if (catchErrors) {
+                assertThat(decode()).isNull()
+                assertThat(reporter.reports)
+                    .containsExactly(
+                        ErrorReport("NATIVE_DECODER_ERROR", "Native decoder error", expectedError),
+                    )
+              } else {
+                assertThatThrownBy { decode() }.isSameAs(expectedError)
+                assertThat(reporter.reports).isEmpty()
+              }
+            }
+          }
+          assertThat(optionsAttempts).isEqualTo(1)
+          assertThat(legacyAttempts).isEqualTo(1)
+          assertThat(bufferPool.released).containsExactly(buffer)
+        }
+      }
+    }
+  }
+
+  @Test
+  fun decodeStream_unsampledRetry_rewindsOnlyForLegacyFallback() {
+    for (sampleSize in listOf(1, 0, -1)) {
+      for (catchErrors in listOf(false, true)) {
+        for (outcome in 0..2) {
+          val originalError = IllegalArgumentException("incompatible reuse")
+          val legacyError = IllegalArgumentException("legacy rejected")
+          val fallback = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+          val reporter = RecordingErrorReporter()
+          val buffer = ByteBuffer.allocate(128)
+          val bufferPool = RecordingBufferPool(buffer)
+          val pooledBitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+          val bitmapPool = RecordingBitmapPool(pooledBitmap)
+          val decoder = createDecoder(
+              PlatformDecoderOptions(
+                  enableSampledDecodeRetry = true,
+                  catchNativeDecoderErrors = catchErrors,
+                  errorReporter = reporter,
+              ),
+              bufferPool,
+              bitmapPool,
+              { _, _, _ -> 4 },
+          )
+          var resets = 0
+          val input =
+              object : ByteArrayInputStream(byteArrayOf(10, 20)) {
+                override fun reset() {
+                  resets++
+                  super.reset()
+                }
+              }
+          var optionsAttempts = 0
+          var legacyAttempts = 0
+          mockStatic(BitmapFactory::class.java).use {
+            whenever(
+                BitmapFactory.decodeStream(
+                    any<InputStream>(),
+                    isNull(),
+                    any<BitmapFactory.Options>(),
+                ),
+            )
+                .thenAnswer { invocation ->
+                  optionsAttempts++
+                  assertThat(invocation.getArgument<InputStream>(0).readBytes())
+                      .containsExactly(10, 20)
+                  throw originalError
+                }
+            whenever(BitmapFactory.decodeStream(any<InputStream>())).thenAnswer { invocation ->
+              legacyAttempts++
+              assertThat(invocation.getArgument<InputStream>(0).readBytes()).containsExactly(10, 20)
+              when (outcome) {
+                0 -> fallback
+                1 -> null
+                else -> throw legacyError
+              }
+            }
+            val decode = {
+              decoder.decode(
+                  input,
+                  decodeOptions(4000, 3000).apply { inSampleSize = sampleSize },
+                  null,
+                  null,
+              )
+            }
+            if (outcome == 0) {
+              assertThat(decode()).isSameAs(fallback)
+              assertThat(reporter.reports).isEmpty()
+            } else {
+              val expectedError = if (outcome == 1) originalError else legacyError
+              if (catchErrors && outcome == 2) {
+                assertThat(decode()).isNull()
+                assertThat(reporter.reports)
+                    .containsExactly(
+                        ErrorReport("NATIVE_DECODER_ERROR", "Native decoder error", expectedError),
+                    )
+              } else {
+                assertThatThrownBy { decode() }.isSameAs(expectedError)
+                assertThat(reporter.reports).isEmpty()
+              }
+            }
+          }
+          assertThat(optionsAttempts).isEqualTo(1)
+          assertThat(legacyAttempts).isEqualTo(1)
+          assertThat(resets).isEqualTo(1)
+          assertThat(bufferPool.released).containsExactly(buffer)
+          assertThat(bitmapPool.released).containsExactly(pooledBitmap)
+        }
+      }
+    }
   }
 
   @Test

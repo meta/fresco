@@ -108,21 +108,29 @@ class DefaultRawBitmapDecoder(
       options.inTempStorage = byteBuffer.array()
       BitmapFactory.decodeByteArray(data, offset, length, options)
     } catch (e: IllegalArgumentException) {
-      // This is thrown if the Bitmap options are invalid, so let's just try to decode the bitmap
-      // as-is, which might be inefficient - but it works.
-      val naiveDecodedBitmap = BitmapFactory.decodeByteArray(data, offset, length)
-      naiveDecodedBitmap
-          ?: if (platformDecoderOptions.catchNativeDecoderErrors) {
-            FLog.e(TAG, "Native decoder error", e)
-            platformDecoderOptions.errorReporter?.reportError(
-                "NATIVE_DECODER_ERROR",
-                "Native decoder error",
-                e,
-            )
-            null
+      if (!platformDecoderOptions.enableSampledDecodeRetry) {
+        val decodedBitmap = BitmapFactory.decodeByteArray(data, offset, length)
+        decodedBitmap
+            ?: if (platformDecoderOptions.catchNativeDecoderErrors) {
+              FLog.e(TAG, "Native decoder error", e)
+              platformDecoderOptions.errorReporter?.reportError(
+                  "NATIVE_DECODER_ERROR",
+                  "Native decoder error",
+                  e,
+              )
+              null
+            } else {
+              throw e
+            }
+      } else {
+        retryDecode(options.inSampleSize, e) { retryOptions ->
+          if (retryOptions == null) {
+            BitmapFactory.decodeByteArray(data, offset, length)
           } else {
-            throw e
+            BitmapFactory.decodeByteArray(data, offset, length, retryOptions)
           }
+        }
+      }
     } catch (re: RuntimeException) {
       if (platformDecoderOptions.catchNativeDecoderErrors) {
         FLog.e(TAG, "Native decoder error", re)
@@ -317,17 +325,19 @@ class DefaultRawBitmapDecoder(
       if (bitmapToReuse != null) {
         bitmapPool?.release(bitmapToReuse)
       }
-      // This is thrown if the Bitmap options are invalid, so let's just try to decode the bitmap
-      // as-is, which might be inefficient - but it works.
       try {
-        // We need to reset the stream first
-        inputStream.reset()
-
-        val naiveDecodedBitmap = BitmapFactory.decodeStream(inputStream)
-        if (naiveDecodedBitmap == null) {
-          throw e
+        if (!platformDecoderOptions.enableSampledDecodeRetry) {
+          inputStream.reset()
+          return BitmapFactory.decodeStream(inputStream) ?: throw e
         }
-        return naiveDecodedBitmap
+        return retryDecode(options.inSampleSize, e, throwOnExhaustion = true) { retryOptions ->
+          inputStream.reset()
+          if (retryOptions == null) {
+            BitmapFactory.decodeStream(inputStream)
+          } else {
+            BitmapFactory.decodeStream(inputStream, null, retryOptions)
+          }
+        }
       } catch (re: IOException) {
         // We throw the original exception instead since it's the one causing this workaround in
         // the first place.
@@ -366,6 +376,57 @@ class DefaultRawBitmapDecoder(
     }
 
     return decodedBitmap
+  }
+
+  private fun retryDecode(
+      sampleSize: Int,
+      originalException: IllegalArgumentException,
+      throwOnExhaustion: Boolean = false,
+      decode: (BitmapFactory.Options?) -> Bitmap?,
+  ): Bitmap? {
+    val decodedBitmap =
+        try {
+          val sampledBitmap =
+              if (sampleSize > 1) {
+                try {
+                  decode(BitmapFactory.Options().apply { inSampleSize = sampleSize })
+                } catch (e: IllegalArgumentException) {
+                  null
+                }
+              } else {
+                null
+              }
+          sampledBitmap ?: decode(null)
+        } catch (e: RuntimeException) {
+          if (!platformDecoderOptions.catchNativeDecoderErrors) throw e
+          FLog.e(TAG, "Native decoder error", e)
+          platformDecoderOptions.errorReporter?.reportError(
+              "NATIVE_DECODER_ERROR",
+              "Native decoder error",
+              e,
+          )
+          return null
+        } catch (error: LinkageError) {
+          if (!platformDecoderOptions.catchNativeDecoderErrors) throw error
+          FLog.e(TAG, "Native decoder error", error)
+          platformDecoderOptions.errorReporter?.reportError(
+              "NATIVE_DECODER_ERROR",
+              "Native decoder error",
+              error,
+          )
+          return null
+        }
+    if (decodedBitmap != null) return decodedBitmap
+    if (throwOnExhaustion || !platformDecoderOptions.catchNativeDecoderErrors) {
+      throw originalException
+    }
+    FLog.e(TAG, "Native decoder error", originalException)
+    platformDecoderOptions.errorReporter?.reportError(
+        "NATIVE_DECODER_ERROR",
+        "Native decoder error",
+        originalException,
+    )
+    return null
   }
 
   override fun handlesJpegEoiAppendNatively(): Boolean = true
