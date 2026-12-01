@@ -277,6 +277,41 @@ class DownsampleUtilTest {
   }
 
   @Test
+  fun testDetermineSampleSizeJPEG_OverflowingBitmapBytes() {
+    for (dimension in listOf(32768, 24000)) {
+      whenImageWidthAndHeight(dimension, dimension)
+      encodedImage.setImageFormat(DefaultImageFormats.JPEG)
+
+      val sampleSize = DownsampleUtil.determineSampleSizeJPEG(encodedImage, 4, MAX_BITMAP_BYTES)
+
+      assertThat(sampleSize).isEqualTo(8)
+      val sampledBytes = dimension.toLong() * dimension * 4 / sampleSize / sampleSize
+      assertThat(sampledBytes).isLessThanOrEqualTo(MAX_BITMAP_BYTES.toLong())
+    }
+  }
+
+  @Test
+  fun testDetermineSampleSizeJPEG_PreservesExistingSampleSize() {
+    whenImageWidthAndHeight(32768, 32768)
+    encodedImage.setImageFormat(DefaultImageFormats.JPEG)
+    encodedImage.setSampleSize(16)
+
+    assertThat(DownsampleUtil.determineSampleSizeJPEG(encodedImage, 4, MAX_BITMAP_BYTES))
+        .isEqualTo(16)
+  }
+
+  @Test
+  fun testDetermineSampleSizeJPEG_ByteBudgetBoundary() {
+    for ((dimension, expectedSampleSize) in listOf(4096 to 1, 5120 to 1, 5121 to 2)) {
+      whenImageWidthAndHeight(dimension, dimension)
+      encodedImage.setImageFormat(DefaultImageFormats.JPEG)
+
+      assertThat(DownsampleUtil.determineSampleSizeJPEG(encodedImage, 4, MAX_BITMAP_BYTES))
+          .isEqualTo(expectedSampleSize)
+    }
+  }
+
+  @Test
   fun testRatioToSampleSize() {
     assertThat(ratioToSampleSize(1.000f).toLong()).isEqualTo(1)
     assertThat(ratioToSampleSize(0.667f).toLong()).isEqualTo(1)
@@ -366,5 +401,6 @@ class DownsampleUtilTest {
 
   companion object {
     private const val MAX_BITMAP_SIZE = 2024
+    private const val MAX_BITMAP_BYTES = 100 * 1024 * 1024
   }
 }

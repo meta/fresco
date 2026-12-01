@@ -70,7 +70,7 @@ object DownsampleUtil {
       maxBitmapSizeInBytes: Int,
   ): Int {
     var sampleSize = encodedImage.sampleSize
-    val base = encodedImage.width * encodedImage.height * pixelSize
+    val base = encodedImage.width.toLong() * encodedImage.height * pixelSize
     while (base / sampleSize / sampleSize > maxBitmapSizeInBytes) {
       sampleSize *= 2
     }
