@@ -126,7 +126,7 @@ public class LocalDrawableAnimationBackend implements AnimationBackend {
   }
 
   @Override
-  public void setAnimationListener(@Nullable Listener listener) {
+  public void setAnimationListener(@Nullable AnimationBackend.Listener listener) {
     // unimplemented
   }
 

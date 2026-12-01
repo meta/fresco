@@ -121,5 +121,5 @@ public class ExampleColorBackend implements AnimationBackend {
   }
 
   @Override
-  public void setAnimationListener(@javax.annotation.Nullable Listener listener) {}
+  public void setAnimationListener(@javax.annotation.Nullable AnimationBackend.Listener listener) {}
 }
