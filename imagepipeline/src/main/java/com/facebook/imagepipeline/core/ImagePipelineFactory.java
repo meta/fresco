@@ -398,7 +398,7 @@ public class ImagePipelineFactory {
   }
 
   private ImagePipeline createImagePipeline() {
-    return new ImagePipeline(
+    return new ImagePipelineImpl(
         getProducerSequenceFactory(),
         mConfig.getRequestListeners(),
         mConfig.getRequestListener2s(),

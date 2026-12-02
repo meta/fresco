@@ -185,7 +185,7 @@ class ImagePipelineFactorySequenceOverrideTest {
 
   @Test
   fun directPipelineWithoutHandoffQueueDoesNotPause() {
-    val pipeline = ImagePipeline(
+    val pipeline = ImagePipelineImpl(
         typedMock(),
         typedMock(),
         typedMock(),
@@ -278,7 +278,7 @@ class ImagePipelineFactorySequenceOverrideTest {
   private fun directPipeline(
       replacement: ProducerSequenceFactoryInterface,
       cacheKeyFactory: CacheKeyFactory = DefaultCacheKeyFactory.getInstance(),
-  ): ImagePipeline = ImagePipeline(
+  ): ImagePipeline = ImagePipelineImpl(
       replacement,
       typedMock(),
       typedMock(),
@@ -323,6 +323,7 @@ class ImagePipelineFactorySequenceOverrideTest {
         ReflectionHelpers.callInstanceMethod<ImagePipeline>(factory, "createImagePipeline"),
     )
 
+    assertThat(pipeline).isInstanceOf(ImagePipelineImpl::class.java)
     assertThat(pipeline.producerSequenceFactory).isInstanceOf(ProducerSequenceFactory::class.java)
   }
 }

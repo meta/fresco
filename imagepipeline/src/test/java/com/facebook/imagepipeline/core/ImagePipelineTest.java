@@ -126,7 +126,7 @@ public class ImagePipelineTest {
         .thenReturn(ImmutableMap.copyOf(mDynamicBufferedDiskCaches));
     mThreadHandoffProducerQueue = mock(ThreadHandoffProducerQueue.class);
     mImagePipeline =
-        new ImagePipeline(
+        new ImagePipelineImpl(
             mProducerSequenceFactory,
             Sets.newHashSet(mRequestListener1, mRequestListener2),
             Sets.newHashSet(mRequestListenerV2),
@@ -283,7 +283,7 @@ public class ImagePipelineTest {
         CloseableReference.of(mock(CloseableImage.class))) {
       when(mBitmapMemoryCache.get(key)).thenAnswer(invocation -> cached.clone());
       ImagePipeline pipeline =
-          new ImagePipeline(
+          new ImagePipelineImpl(
               mProducerSequenceFactory,
               mBitmapMemoryCache,
               mEncodedMemoryCache,
@@ -309,7 +309,7 @@ public class ImagePipelineTest {
         CloseableReference.of(mock(PooledByteBuffer.class))) {
       when(mEncodedMemoryCache.get(key)).thenAnswer(invocation -> cached.clone());
       ImagePipeline pipeline =
-          new ImagePipeline(
+          new ImagePipelineImpl(
               mProducerSequenceFactory,
               mBitmapMemoryCache,
               mEncodedMemoryCache,
