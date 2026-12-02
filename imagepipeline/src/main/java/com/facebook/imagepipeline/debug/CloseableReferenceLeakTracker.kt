@@ -15,7 +15,7 @@ import com.facebook.common.references.SharedReference
  */
 interface CloseableReferenceLeakTracker {
 
-  interface Listener {
+  fun interface Listener {
     fun onCloseableReferenceLeak(reference: SharedReference<Any?>, stacktrace: Throwable?)
   }
 
