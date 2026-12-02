@@ -257,7 +257,19 @@ class DecodeProducer(
           if (encodedImage.sampleSize != EncodedImage.DEFAULT_SAMPLE_SIZE) {
             newStatus = status or Consumer.IS_RESIZING_DONE
           }
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
+          if (e !is Exception && e !is OutOfMemoryError) {
+            throw e
+          }
+          val recoverFromIntermediateFailure =
+              !isLast &&
+                  encodedImage.imageFormat === DefaultImageFormats.JPEG &&
+                  progressiveJpegConfig.recoverFromIntermediateDecodeFailure(
+                      producerContext.imageRequest,
+                  )
+          if (e is OutOfMemoryError && !recoverFromIntermediateFailure) {
+            throw e
+          }
           val failedScanCount =
               (producerContext.getExtra(HasExtraData.KEY_FAILED_SCAN_COUNT) as? Int ?: 0) + 1
           if (producerContext.getExtra<Int>(HasExtraData.KEY_FIRST_FAILED_SCAN_NUMBER) == null) {
@@ -288,13 +300,7 @@ class DecodeProducer(
               sampleSize,
           )
           producerListener.onProducerFinishWithFailure(producerContext, PRODUCER_NAME, e, extraMap)
-          if (
-              !isLast &&
-                  encodedImage.imageFormat === DefaultImageFormats.JPEG &&
-                  progressiveJpegConfig.recoverFromIntermediateDecodeFailure(
-                      producerContext.imageRequest,
-                  )
-          ) {
+          if (recoverFromIntermediateFailure) {
             return
           }
           handleError(e)

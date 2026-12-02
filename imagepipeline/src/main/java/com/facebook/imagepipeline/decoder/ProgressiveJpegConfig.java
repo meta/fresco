@@ -33,7 +33,10 @@ public interface ProgressiveJpegConfig {
     return DEFAULT_TIME_BETWEEN_PARTIAL_RESULTS_MS;
   }
 
-  /** Whether an intermediate progressive JPEG decode failure may wait for a later scan. */
+  /**
+   * Whether an intermediate progressive JPEG decode failure, including an {@link OutOfMemoryError},
+   * may wait for a later scan.
+   */
   default boolean recoverFromIntermediateDecodeFailure(ImageRequest imageRequest) {
     return false;
   }

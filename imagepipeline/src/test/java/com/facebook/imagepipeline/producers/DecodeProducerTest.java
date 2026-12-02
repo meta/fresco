@@ -12,6 +12,7 @@ import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.anyBoolean;
 import static org.mockito.Mockito.anyInt;
 import static org.mockito.Mockito.anyString;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.eq;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
@@ -45,11 +46,13 @@ import com.facebook.imagepipeline.decoder.ImageDecoder;
 import com.facebook.imagepipeline.decoder.ProgressiveJpegConfig;
 import com.facebook.imagepipeline.decoder.ProgressiveJpegParser;
 import com.facebook.imagepipeline.decoder.SimpleProgressiveJpegConfig;
+import com.facebook.imagepipeline.image.CloseableImage;
 import com.facebook.imagepipeline.image.EncodedImage;
 import com.facebook.imagepipeline.image.ImmutableQualityInfo;
 import com.facebook.imagepipeline.request.ImageRequest;
 import com.facebook.imagepipeline.request.ImageRequestBuilder;
 import com.facebook.infer.annotation.Nullsafe;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -616,6 +619,105 @@ public class DecodeProducerTest {
     getJobRunnable().run(mEncodedImage, Consumer.IS_LAST);
 
     verify(mConsumer).onFailure(exception);
+  }
+
+  @Test
+  public void testDecodeOutOfMemory_recoveryEnabled_waitsForFinalScan() throws Exception {
+    setupNetworkUri();
+    mProgressiveJpegConfig = spy(mProgressiveJpegConfig);
+    when(mProgressiveJpegConfig.recoverFromIntermediateDecodeFailure(mImageRequest))
+        .thenReturn(true);
+    createDecodeProducer();
+    Consumer<EncodedImage> consumer = produceResults();
+    List<Object> delivered = new ArrayList<>();
+    doAnswer(
+            invocation -> {
+              CloseableReference<?> result = invocation.getArgument(0);
+              delivered.add(invocation.getArgument(1));
+              delivered.add(result != null ? result.get() : null);
+              return null;
+            })
+        .when(mConsumer)
+        .onNewResult(any(), anyInt());
+    OutOfMemoryError error = new OutOfMemoryError("intermediate decode failed");
+    stubIntermediateDecode(error);
+
+    consumer.onNewResult(mEncodedImage, Consumer.NO_FLAGS);
+    getJobRunnable().run(mEncodedImage, Consumer.NO_FLAGS);
+    assertThat(delivered).isEmpty();
+    verify(mConsumer, never()).onFailure(any());
+    assertThat((Integer) mProducerContext.getExtra(HasExtraData.KEY_FAILED_SCAN_COUNT))
+        .isEqualTo(1);
+    assertThat((String) mProducerContext.getExtra(HasExtraData.KEY_FAILED_SCAN_ERROR_CLASS))
+        .isEqualTo(OutOfMemoryError.class.getName());
+
+    EncodedImage finalEncodedImage = mockEncodedJpeg(mByteBufferRef.clone());
+    CloseableImage finalImage = mock(CloseableImage.class);
+    when(finalImage.getQualityInfo()).thenReturn(ImmutableQualityInfo.FULL_QUALITY);
+    when(mImageDecoder.decode(
+            finalEncodedImage, IMAGE_SIZE, ImmutableQualityInfo.FULL_QUALITY, IMAGE_DECODE_OPTIONS))
+        .thenReturn(finalImage);
+    getJobRunnable().run(finalEncodedImage, Consumer.IS_LAST);
+
+    assertThat(delivered).containsExactly(Consumer.IS_LAST, finalImage);
+    assertThat(((CloseableImage) delivered.get(1)).getQualityInfo().isOfFullQuality()).isTrue();
+    verify(mConsumer, never()).onFailure(any());
+  }
+
+  @Test
+  public void testDecodeOutOfMemory_recoveryDisabled_isRethrown() throws Exception {
+    setupNetworkUri();
+    Consumer<EncodedImage> consumer = produceResults();
+    OutOfMemoryError error = new OutOfMemoryError("intermediate decode failed");
+    stubIntermediateDecode(error);
+
+    consumer.onNewResult(mEncodedImage, Consumer.NO_FLAGS);
+    Throwable thrown = null;
+    try {
+      getJobRunnable().run(mEncodedImage, Consumer.NO_FLAGS);
+    } catch (OutOfMemoryError e) {
+      thrown = e;
+    }
+
+    assertThat(thrown).isSameAs(error);
+    verify(mConsumer, never()).onFailure(any());
+  }
+
+  @Test
+  public void testFinalDecodeOutOfMemory_recoveryEnabled_isRethrown() throws Exception {
+    setupNetworkUri();
+    mProgressiveJpegConfig = spy(mProgressiveJpegConfig);
+    when(mProgressiveJpegConfig.recoverFromIntermediateDecodeFailure(mImageRequest))
+        .thenReturn(true);
+    createDecodeProducer();
+    produceResults();
+    OutOfMemoryError error = new OutOfMemoryError("final decode failed");
+    when(mImageDecoder.decode(
+            mEncodedImage, IMAGE_SIZE, ImmutableQualityInfo.FULL_QUALITY, IMAGE_DECODE_OPTIONS))
+        .thenThrow(error);
+
+    Throwable thrown = null;
+    try {
+      getJobRunnable().run(mEncodedImage, Consumer.IS_LAST);
+    } catch (OutOfMemoryError e) {
+      thrown = e;
+    }
+
+    assertThat(thrown).isSameAs(error);
+    verify(mConsumer, never()).onFailure(any());
+  }
+
+  private void stubIntermediateDecode(Throwable failure) {
+    when(mJobScheduler.updateJob(mEncodedImage, Consumer.NO_FLAGS)).thenReturn(true);
+    when(mProgressiveJpegParser.parseMoreData(mEncodedImage)).thenReturn(true);
+    when(mProgressiveJpegParser.getBestScanNumber()).thenReturn(PREVIEW_SCAN);
+    when(mProgressiveJpegParser.getBestScanEndOffset()).thenReturn(200);
+    when(mImageDecoder.decode(
+            mEncodedImage,
+            200,
+            mProgressiveJpegConfig.getQualityInfo(mImageRequest, PREVIEW_SCAN),
+            IMAGE_DECODE_OPTIONS))
+        .thenThrow(failure);
   }
 
   @Test
