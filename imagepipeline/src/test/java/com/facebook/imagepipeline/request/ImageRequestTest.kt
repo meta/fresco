@@ -162,6 +162,45 @@ class ImageRequestTest {
   }
 
   @Test
+  fun testExtras_setExtrasFromCopiesAllOfAnotherRequests() {
+    val original = newBuilder().setExtra(SIZE_EXTRA, 3).setExtra(LABEL_EXTRA, "feed").build()
+
+    val copy =
+        newBuilder()
+            .setExtra(SIZE_EXTRA, 9)
+            .setExtrasFrom(original)
+            .setExtra(LABEL_EXTRA, "explore")
+            .build()
+
+    assertThat(copy.getExtra(SIZE_EXTRA)).isEqualTo(3)
+    assertThat(copy.getExtra(LABEL_EXTRA)).isEqualTo("explore")
+    assertThat(original.getExtra(LABEL_EXTRA)).isEqualTo("feed")
+    assertThat(
+        newBuilder().setExtra(SIZE_EXTRA, 1).setExtrasFrom(newBuilder().build()).build().extras,
+    )
+        .isNull()
+  }
+
+  @Test
+  fun testExtras_copiedDirectlyFromTheBuilder_sameRequest() {
+    ImageRequest.setCopyExtrasDirectly(true)
+    try {
+      val builder = newBuilder().setExtra(SIZE_EXTRA, 3).setExtra(LABEL_EXTRA, "feed")
+      val request = builder.build()
+      builder.setExtra(SIZE_EXTRA, 4)
+
+      assertThat(request.getExtra(SIZE_EXTRA)).isEqualTo(3)
+      assertThat(request.extras).hasSize(2)
+      assertThat(newBuilder().build().extras).isNull()
+      ImageRequest.setCopyExtrasDirectly(false)
+      assertThat(newBuilder().setExtra(SIZE_EXTRA, 3).setExtra(LABEL_EXTRA, "feed").build())
+          .isEqualTo(request)
+    } finally {
+      ImageRequest.setCopyExtrasDirectly(false)
+    }
+  }
+
+  @Test
   fun testExtras_requestIsNotAffectedByLaterBuilderChanges() {
     val builder = newBuilder().setExtra(SIZE_EXTRA, 3)
     val request = builder.build()

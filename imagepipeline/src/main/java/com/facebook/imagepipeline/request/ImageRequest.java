@@ -53,6 +53,7 @@ public class ImageRequest {
 
   private static boolean sUseCachedHashcodeInEquals;
   private static boolean sCacheHashcode;
+  private static boolean sCopyExtrasDirectly;
   private int mHashcode;
 
   /** Cache choice */
@@ -208,7 +209,8 @@ public class ImageRequest {
 
     mIsFirstFrameThumbnailEnabled = builder.getIsFirstFrameThumbnailEnabled();
 
-    Map<ImageRequestExtra<?>, Object> extras = builder.getExtras();
+    Map<ImageRequestExtra<?>, Object> extras =
+        sCopyExtrasDirectly ? builder.getExtrasDirectly() : builder.getExtras();
     mExtras = extras == null || extras.isEmpty() ? null : new HashMap<>(extras);
   }
 
@@ -355,6 +357,12 @@ public class ImageRequest {
   /** Returns all extras carried on this request, or null if there are none. */
   public @Nullable Map<ImageRequestExtra<?>, Object> getExtras() {
     return mExtras == null ? null : Collections.unmodifiableMap(mExtras);
+  }
+
+  /** This request's own extras map, for a builder to copy without the read-only view. */
+  @Nullable
+  Map<ImageRequestExtra<?>, Object> getExtrasDirectly() {
+    return mExtras;
   }
 
   @Override
@@ -634,5 +642,14 @@ public class ImageRequest {
 
   public static void setCacheHashcode(boolean cacheHashcode) {
     sCacheHashcode = cacheHashcode;
+  }
+
+  /**
+   * Whether a new request copies its builder's extras straight from the builder's map, rather than
+   * through the read-only view [ImageRequestBuilder.getExtras] returns, which wraps every entry the
+   * copy reads. The copy is the same either way.
+   */
+  public static void setCopyExtrasDirectly(boolean copyExtrasDirectly) {
+    sCopyExtrasDirectly = copyExtrasDirectly;
   }
 }

@@ -608,6 +608,16 @@ public class ImageRequestBuilder {
     return this;
   }
 
+  /**
+   * Replaces this builder's extras with a copy of all of [request]'s, in one pass: the same as
+   * setting each of them with [setExtra] on a builder with none, without a call per extra.
+   *
+   * @return the modified builder instance
+   */
+  public ImageRequestBuilder setExtrasFrom(ImageRequest request) {
+    return setExtras(request.getExtrasDirectly());
+  }
+
   /** Gets the extra set for the given key, or null if there is none. */
   @SuppressWarnings("unchecked")
   public @Nullable <T> T getExtra(ImageRequestExtra<T> key) {
@@ -617,6 +627,12 @@ public class ImageRequestBuilder {
   /** Gets all extras set on this builder, or null if none were set. */
   public @Nullable Map<ImageRequestExtra<?>, Object> getExtras() {
     return mExtras == null ? null : Collections.unmodifiableMap(mExtras);
+  }
+
+  /** This builder's own extras map, for [ImageRequest] to copy without the read-only view. */
+  @Nullable
+  Map<ImageRequestExtra<?>, Object> getExtrasDirectly() {
+    return mExtras;
   }
 
   /** An exception class for builder methods. */
