@@ -162,6 +162,10 @@ public class PartialDiskCacheProducer implements Producer<EncodedImage> {
           startInputProducer(consumer, producerContext, partialImageCacheKey, null);
         } else {
           EncodedImage cachedReference = task.getResult();
+          if (cachedReference != null && cachedReference.getSize() <= 1) {
+            cachedReference.close();
+            cachedReference = null;
+          }
           if (cachedReference != null) {
             listener.onProducerFinishWithSuccess(
                 producerContext,
@@ -182,10 +186,16 @@ public class PartialDiskCacheProducer implements Producer<EncodedImage> {
               consumer.onNewResult(cachedReference, Consumer.IS_PARTIAL_RESULT);
 
               // Pass the request on, but only for the remaining bytes
+              final BytesRange requestedRange = originalRequest.getBytesRange();
               final ImageRequest remainingRequest =
                   originalRequest.newImageRequestFromImageRequestBuilder(
                       ImageRequestBuilder.fromRequest(originalRequest)
-                          .setBytesRange(BytesRange.from(cachedLength - 1)));
+                          .setBytesRange(
+                              new BytesRange(
+                                  cachedLength - 1,
+                                  requestedRange == null
+                                      ? BytesRange.TO_END_OF_CONTENT
+                                      : requestedRange.to)));
               final SettableProducerContext contextForRemainingRequest =
                   new SettableProducerContext(remainingRequest, producerContext);
 
@@ -334,7 +344,8 @@ public class PartialDiskCacheProducer implements Producer<EncodedImage> {
         try {
           final PooledByteBufferOutputStream pooledOutputStream =
               merge(mPartialEncodedImageFromCache, newResult);
-          sendFinalResultToConsumer(pooledOutputStream);
+          sendFinalResultToConsumer(
+              pooledOutputStream, newResult.getBytesRange().to != BytesRange.TO_END_OF_CONTENT);
         } catch (IOException e) {
           // TODO 19247425 Delete cached file and request full image
           FLog.e(PRODUCER_NAME, "Error while merging image data", e);
@@ -399,14 +410,19 @@ public class PartialDiskCacheProducer implements Producer<EncodedImage> {
       }
     }
 
-    private void sendFinalResultToConsumer(PooledByteBufferOutputStream pooledOutputStream) {
+    private void sendFinalResultToConsumer(
+        PooledByteBufferOutputStream pooledOutputStream, boolean isPartialResult) {
       CloseableReference<PooledByteBuffer> result =
           CloseableReference.of(pooledOutputStream.toByteBuffer());
       EncodedImage encodedImage = null;
       try {
         encodedImage = new EncodedImage(result);
         encodedImage.parseMetaData();
-        getConsumer().onNewResult(encodedImage, IS_LAST);
+        if (isPartialResult) {
+          encodedImage.setBytesRange(new BytesRange(0, encodedImage.getSize() - 1));
+        }
+        getConsumer()
+            .onNewResult(encodedImage, IS_LAST | (isPartialResult ? IS_PARTIAL_RESULT : 0));
       } finally {
         EncodedImage.closeSafely(encodedImage);
         CloseableReference.closeSafely(result);

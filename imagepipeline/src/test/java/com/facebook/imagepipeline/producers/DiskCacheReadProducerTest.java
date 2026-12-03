@@ -142,6 +142,32 @@ public class DiskCacheReadProducerTest {
   }
 
   @Test
+  public void testShortCachedPrefixFetchesMissingFinalByte() {
+    setupDiskCacheGetSuccess(mDefaultBufferedDiskCache);
+    when(mImageRequest.getSkipEncodedPartialImagesInCachesNotInRequestRange()).thenReturn(true);
+    when(mImageRequest.getBytesRange()).thenReturn(BytesRange.toMax(100));
+    when(mFinalPooledByteBuffer.size()).thenReturn(100);
+
+    mDiskCacheReadProducer.produceResults(mConsumer, mProducerContext);
+
+    verify(mInputProducer).produceResults(mConsumer, mProducerContext);
+    verify(mConsumer, never()).onNewResult(any(), eq(Consumer.IS_LAST));
+  }
+
+  @Test
+  public void testOneByteCachedPrefixFetchesRemainderWithoutThrowing() {
+    setupDiskCacheGetSuccess(mDefaultBufferedDiskCache);
+    when(mImageRequest.getSkipEncodedPartialImagesInCachesNotInRequestRange()).thenReturn(true);
+    when(mImageRequest.getBytesRange()).thenReturn(BytesRange.toMax(100));
+    when(mFinalPooledByteBuffer.size()).thenReturn(1);
+
+    mDiskCacheReadProducer.produceResults(mConsumer, mProducerContext);
+
+    verify(mInputProducer).produceResults(mConsumer, mProducerContext);
+    verify(mConsumer, never()).onNewResult(any(), eq(Consumer.IS_LAST));
+  }
+
+  @Test
   public void testStartInputProducerIfNotEnabled() {
     setUpDiskCacheProducerEnabled(false);
     when(mImageRequest.isDiskCacheEnabled()).thenReturn(false);

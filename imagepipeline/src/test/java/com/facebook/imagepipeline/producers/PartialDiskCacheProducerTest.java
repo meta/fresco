@@ -1,13 +1,21 @@
-// (c) Meta Platforms, Inc. and affiliates. Confidential and proprietary.
+/*
+ * Copyright (c) Meta Platforms, Inc. and affiliates.
+ *
+ * This source code is licensed under the MIT license found in the
+ * LICENSE file in the root directory of this source tree.
+ */
 
 package com.facebook.imagepipeline.producers;
 
 import static com.facebook.imagepipeline.producers.Consumer.IS_LAST;
+import static com.facebook.imagepipeline.producers.Consumer.IS_PARTIAL_RESULT;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -24,6 +32,7 @@ import com.facebook.common.memory.PooledByteBuffer;
 import com.facebook.common.memory.PooledByteBufferFactory;
 import com.facebook.common.memory.PooledByteBufferOutputStream;
 import com.facebook.common.references.CloseableReference;
+import com.facebook.imageformat.ImageFormat;
 import com.facebook.imagepipeline.cache.BufferedDiskCache;
 import com.facebook.imagepipeline.cache.CacheKeyFactory;
 import com.facebook.imagepipeline.common.BytesRange;
@@ -141,16 +150,29 @@ public class PartialDiskCacheProducerTest {
   }
 
   @Test
-  public void testReadPartialThenFetchRest() {
+  public void testFiniteMergedPrefixIsNotWrittenToFullImageCache() {
+    verifyMergedResult(true);
+  }
+
+  @Test
+  public void testMergedFullImageIsWrittenToFullImageCache() {
+    verifyMergedResult(false);
+  }
+
+  private void verifyMergedResult(boolean finiteRange) {
+    final BytesRange requestedRange = finiteRange ? BytesRange.toMax(2000) : BytesRange.from(0);
+    final BytesRange remainingRange = new BytesRange(999, requestedRange.to);
+    when(mFinalPooledByteBuffer.size()).thenReturn(2001);
     when(mImageRequest.getCacheChoice()).thenReturn(ImageRequest.CacheChoice.DEFAULT);
     when(mDefaultBufferedDiskCache.get(any(CacheKey.class), any(AtomicBoolean.class)))
         .thenReturn(Task.forResult(mPartialEncodedImage));
     when(mPartialEncodedImage.getSize()).thenReturn(1000);
-    when(mImageRequest.getBytesRange()).thenReturn(BytesRange.toMax(2000));
+    when(mImageRequest.getBytesRange()).thenReturn(requestedRange);
     when(mImageRequest.newImageRequestFromImageRequestBuilder(any(ImageRequestBuilder.class)))
         .then(
             answer -> {
               ImageRequestBuilder builder = answer.getArgument(0);
+              assertThat(builder.getBytesRange()).isEqualTo(remainingRange);
               when(mImageRequest.getBytesRange()).thenReturn(builder.getBytesRange());
               return mImageRequest;
             });
@@ -173,7 +195,44 @@ public class PartialDiskCacheProducerTest {
         .produceResults(
             ArgumentMatchers.<Consumer<EncodedImage>>any(), any(BaseProducerContext.class));
 
+    Producer<EncodedImage> partialProducer =
+        (consumer, context) ->
+            mPartialDiskCacheProducer.produceResults(
+                new DelegatingConsumer<EncodedImage, EncodedImage>(consumer) {
+                  @Override
+                  protected void onNewResultImpl(EncodedImage image, int status) {
+                    image.setImageFormat(new ImageFormat("jpeg", null));
+                    if (BaseConsumer.isLast(status)) {
+                      assertThat(image.getBytesRange())
+                          .isEqualTo(finiteRange ? new BytesRange(0, 2000) : null);
+                    }
+                    getConsumer().onNewResult(image, status);
+                  }
+                },
+                context);
+    DiskCacheWriteProducer writer =
+        new DiskCacheWriteProducer(mDiskCachesStoreSupplier, mCacheKeyFactory, partialProducer);
+    writer.produceResults(mConsumer, mProducerContext);
+
+    verify(mConsumer)
+        .onNewResult(any(EncodedImage.class), eq(IS_LAST | (finiteRange ? IS_PARTIAL_RESULT : 0)));
+    if (finiteRange) {
+      verify(mDefaultBufferedDiskCache, never()).put(any(), any());
+    } else {
+      verify(mDefaultBufferedDiskCache).put(eq(mCacheKey), any(EncodedImage.class));
+    }
+  }
+
+  @Test
+  public void testOneBytePartialCacheFetchesOriginalRequest() {
+    when(mDefaultBufferedDiskCache.get(any(CacheKey.class), any(AtomicBoolean.class)))
+        .thenReturn(Task.forResult(mPartialEncodedImage));
+    when(mPartialEncodedImage.getSize()).thenReturn(1);
+
     mPartialDiskCacheProducer.produceResults(mConsumer, mProducerContext);
-    verify(mConsumer).onNewResult(any(EncodedImage.class), eq(IS_LAST));
+
+    verify(mInputProducer).produceResults(any(), eq(mProducerContext));
+    verify(mConsumer, org.mockito.Mockito.never())
+        .onNewResult(any(), org.mockito.ArgumentMatchers.anyInt());
   }
 }

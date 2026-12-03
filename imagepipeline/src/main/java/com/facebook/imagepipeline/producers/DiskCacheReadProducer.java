@@ -112,8 +112,8 @@ public class DiskCacheReadProducer implements Producer<EncodedImage> {
     if (!request.getSkipEncodedPartialImagesInCachesNotInRequestRange()) {
       return false;
     }
-    BytesRange availableBytesRange = BytesRange.toMax(cachedReference.getSize() - 1);
-    return !availableBytesRange.contains(request.getBytesRange());
+    BytesRange requestedRange = request.getBytesRange();
+    return requestedRange == null || requestedRange.to >= cachedReference.getSize();
   }
 
   private Continuation<EncodedImage, Void> onFinishDiskReads(
@@ -175,6 +175,7 @@ public class DiskCacheReadProducer implements Producer<EncodedImage> {
                     producerContext,
                     false,
                     cachedReference == null ? 0 : cachedReference.getSize()));
+            EncodedImage.closeSafely(cachedReference);
             mInputProducer.produceResults(consumer, producerContext);
           }
         }
