@@ -201,6 +201,25 @@ class ImageRequestTest {
   }
 
   @Test
+  fun testExtras_buildTransferringExtras_handsTheMapOverToTheRequest() {
+    val builder = newBuilder().setExtra(SIZE_EXTRA, 3).setExtra(LABEL_EXTRA, "feed")
+
+    val request = builder.buildTransferringExtras()
+
+    assertThat(request.getExtra(SIZE_EXTRA)).isEqualTo(3)
+    assertThat(request.getExtra(LABEL_EXTRA)).isEqualTo("feed")
+    assertThat(builder.extras).isNull()
+    assertThat(request).isEqualTo(newBuilder().setExtra(SIZE_EXTRA, 3).build())
+    builder.setExtra(SIZE_EXTRA, 4)
+    assertThat(request.getExtra(SIZE_EXTRA)).isEqualTo(3)
+    // A later plain build copies again.
+    val again = builder.setExtra(LABEL_EXTRA, "explore").build()
+    builder.setExtra(SIZE_EXTRA, 5)
+    assertThat(again.getExtra(SIZE_EXTRA)).isEqualTo(4)
+    assertThat(newBuilder().buildTransferringExtras().extras).isNull()
+  }
+
+  @Test
   fun testExtras_requestIsNotAffectedByLaterBuilderChanges() {
     val builder = newBuilder().setExtra(SIZE_EXTRA, 3)
     val request = builder.build()

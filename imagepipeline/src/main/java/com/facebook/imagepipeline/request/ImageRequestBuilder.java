@@ -61,6 +61,7 @@ public class ImageRequestBuilder {
   private @Nullable String mCustomCacheKey = null;
   private Boolean mIsFirstFrameThumbnailEnabled = false;
   private @Nullable Map<ImageRequestExtra<?>, Object> mExtras = null;
+  private boolean mTransferExtras = false;
 
   /**
    * Creates a new request builder instance. The setting will be done according to the source type.
@@ -518,6 +519,36 @@ public class ImageRequestBuilder {
   public ImageRequest build() {
     validate();
     return new ImageRequest(this);
+  }
+
+  /**
+   * Builds the request like [build], but hands it this builder's own extras map instead of a copy:
+   * afterwards the builder has no extras, and the request is the only holder of the map. For a
+   * builder that is discarded once built, this saves copying its extras.
+   */
+  public ImageRequest buildTransferringExtras() {
+    validate();
+    mTransferExtras = true;
+    try {
+      return new ImageRequest(this);
+    } finally {
+      mTransferExtras = false;
+    }
+  }
+
+  /**
+   * The builder's own extras map for [ImageRequest] to keep, during [buildTransferringExtras] only
+   * (the builder keeps none); null otherwise, when the request copies them instead.
+   */
+  @Nullable
+  Map<ImageRequestExtra<?>, Object> takeExtrasForTransfer() {
+    if (!mTransferExtras) {
+      return null;
+    }
+    Map<ImageRequestExtra<?>, Object> extras =
+        mExtras == null ? Collections.<ImageRequestExtra<?>, Object>emptyMap() : mExtras;
+    mExtras = null;
+    return extras;
   }
 
   /**

@@ -209,9 +209,14 @@ public class ImageRequest {
 
     mIsFirstFrameThumbnailEnabled = builder.getIsFirstFrameThumbnailEnabled();
 
-    Map<ImageRequestExtra<?>, Object> extras =
-        sCopyExtrasDirectly ? builder.getExtrasDirectly() : builder.getExtras();
-    mExtras = extras == null || extras.isEmpty() ? null : new HashMap<>(extras);
+    Map<ImageRequestExtra<?>, Object> transferred = builder.takeExtrasForTransfer();
+    if (transferred != null) {
+      mExtras = transferred.isEmpty() ? null : transferred;
+    } else {
+      Map<ImageRequestExtra<?>, Object> extras =
+          sCopyExtrasDirectly ? builder.getExtrasDirectly() : builder.getExtras();
+      mExtras = extras == null || extras.isEmpty() ? null : new HashMap<>(extras);
+    }
   }
 
   public CacheChoice getCacheChoice() {
