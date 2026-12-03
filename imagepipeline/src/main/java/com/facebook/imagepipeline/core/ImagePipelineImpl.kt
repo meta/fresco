@@ -631,6 +631,33 @@ class ImagePipelineImpl(
     }
   }
 
+  /**
+   * Prefetches [imageRequest] to the disk cache like [prefetchToDiskCache], for a caller that would
+   * drop its DataSource: none is made. The pipeline's and the request's listeners hear about the
+   * request as they do for [prefetchToDiskCache]. Like a prefetch whose DataSource is dropped, it
+   * cannot be cancelled.
+   */
+  fun prefetchToDiskCacheWithoutResult(imageRequest: ImageRequest?, callerContext: Any?) {
+    if (imageRequest == null || !isPrefetchEnabledSupplier.get()) {
+      return
+    }
+    try {
+      submitPrefetchRequest(
+          producerSequenceFactory.getEncodedImagePrefetchProducerSequence(imageRequest),
+          imageRequest,
+          RequestLevel.FULL_FETCH,
+          callerContext,
+          Priority.MEDIUM,
+          null,
+          null,
+          HasExtraData.PREFETCH_DESTINATION_DISK,
+          withoutResult = true,
+      )
+    } catch (exception: Exception) {
+      // As prefetchToDiskCache's failed DataSource would: nothing for the caller to see.
+    }
+  }
+
   override fun prefetchToEncodedCache(
       imageRequest: ImageRequest?,
       callerContext: Any?,
@@ -1274,6 +1301,7 @@ class ImagePipelineImpl(
       requestListener: RequestListener?,
       extras: Map<String, *>?,
       prefetchDestination: String,
+      withoutResult: Boolean = false,
   ): DataSource<Void?> {
     val requestListener2 = getInternalRequestListener(
         getRequestListenerForRequest(imageRequest, requestListener),
@@ -1312,6 +1340,15 @@ class ImagePipelineImpl(
           HasExtraData.KEY_PREFETCH_DESTINATION,
           prefetchDestination,
       )
+      if (withoutResult) {
+        // What the DataSource adapter would do, without the DataSource nobody reads.
+        requestListener2.onRequestStart(settableProducerContext)
+        producerSequence.produceResults(
+            ResultlessPrefetchConsumer(settableProducerContext, requestListener2),
+            settableProducerContext,
+        )
+        return NO_RESULT
+      }
       create(producerSequence, settableProducerContext, requestListener2)
     } catch (exception: Exception) {
       DataSources.immediateFailedDataSource(exception)
@@ -1396,6 +1433,9 @@ class ImagePipelineImpl(
     fun setSkipEmptyRequestListeners(skip: Boolean) {
       skipEmptyRequestListeners = skip
     }
+
+    /** What [submitPrefetchRequest] returns for a prefetch without a result: never read. */
+    private val NO_RESULT: DataSource<Void?> = DataSources.immediateSuccessfulDataSource()
 
     private val PREFETCH_EXCEPTION = CancellationException("Prefetching is not enabled")
     private val NULL_IMAGEREQUEST_EXCEPTION = CancellationException("ImageRequest is null")

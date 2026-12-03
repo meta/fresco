@@ -31,6 +31,7 @@ import com.facebook.common.internal.Supplier;
 import com.facebook.common.memory.PooledByteBuffer;
 import com.facebook.common.references.CloseableReference;
 import com.facebook.datasource.DataSource;
+import com.facebook.fresco.middleware.HasExtraData;
 import com.facebook.imagepipeline.cache.BitmapMemoryCacheKey;
 import com.facebook.imagepipeline.cache.BufferedDiskCache;
 import com.facebook.imagepipeline.cache.CacheKeyFactory;
@@ -73,7 +74,7 @@ public class ImagePipelineTest {
   private Supplier<Boolean> mPrefetchEnabledSupplier;
   private Supplier<Boolean> mSuppressBitmapPrefetchingSupplier;
   private Supplier<Boolean> mLazyDataSourceSupplier;
-  private ImagePipeline mImagePipeline;
+  private ImagePipelineImpl mImagePipeline;
   private MemoryCache<CacheKey, CloseableImage> mBitmapMemoryCache;
   private MemoryCache<CacheKey, PooledByteBuffer> mEncodedMemoryCache;
   private Supplier<DiskCachesStore> mDiskCachesStoreSupplier;
@@ -206,6 +207,58 @@ public class ImagePipelineTest {
     DataSource<Void> dataSource =
         mImagePipeline.prefetchToDiskCache(mImageRequest, mCallerContext, Priority.MEDIUM);
     verifyPrefetchToDiskCache(dataSource, prefetchProducerSequence, Priority.MEDIUM);
+  }
+
+  @Test
+  public void testPrefetchToDiskCacheWithoutResult_runsThePrefetchAndTellsTheListeners() {
+    Producer<Void> prefetchProducerSequence = mock(Producer.class);
+    when(mProducerSequenceFactory.getEncodedImagePrefetchProducerSequence(mImageRequest))
+        .thenReturn(prefetchProducerSequence);
+
+    mImagePipeline.prefetchToDiskCacheWithoutResult(mImageRequest, mCallerContext);
+
+    verify(mRequestListener1).onRequestStart(mImageRequest, mCallerContext, "0", true);
+    verify(mRequestListener2).onRequestStart(mImageRequest, mCallerContext, "0", true);
+    ArgumentCaptor<Consumer> consumer = ArgumentCaptor.forClass(Consumer.class);
+    ArgumentCaptor<ProducerContext> context = ArgumentCaptor.forClass(ProducerContext.class);
+    verify(prefetchProducerSequence).produceResults(consumer.capture(), context.capture());
+    assertThat(context.getValue().isPrefetch()).isTrue();
+    assertThat(context.getValue().isIntermediateResultExpected()).isFalse();
+    assertThat(context.getValue().getPriority()).isEqualTo(Priority.MEDIUM);
+    assertThat(context.getValue().getLowestPermittedRequestLevel())
+        .isEqualTo(ImageRequest.RequestLevel.FULL_FETCH);
+    assertThat(context.getValue().<String>getExtra(HasExtraData.KEY_PREFETCH_DESTINATION))
+        .isEqualTo(HasExtraData.PREFETCH_DESTINATION_DISK);
+
+    consumer.getValue().onNewResult(null, Consumer.IS_LAST);
+    verify(mRequestListener1).onRequestSuccess(mImageRequest, "0", true);
+    verify(mRequestListener2).onRequestSuccess(mImageRequest, "0", true);
+  }
+
+  @Test
+  public void testPrefetchToDiskCacheWithoutResult_reportsAFailure() {
+    Producer<Void> prefetchProducerSequence = mock(Producer.class);
+    when(mProducerSequenceFactory.getEncodedImagePrefetchProducerSequence(mImageRequest))
+        .thenReturn(prefetchProducerSequence);
+    mImagePipeline.prefetchToDiskCacheWithoutResult(mImageRequest, mCallerContext);
+    ArgumentCaptor<Consumer> consumer = ArgumentCaptor.forClass(Consumer.class);
+    verify(prefetchProducerSequence).produceResults(consumer.capture(), any(ProducerContext.class));
+
+    Exception failure = new Exception("no");
+    consumer.getValue().onFailure(failure);
+
+    verify(mRequestListener1).onRequestFailure(mImageRequest, "0", failure, true);
+    verify(mRequestListener2).onRequestFailure(mImageRequest, "0", failure, true);
+  }
+
+  @Test
+  public void testPrefetchToDiskCacheWithoutResult_withPrefetchDisabledDoesNothing() {
+    when(mPrefetchEnabledSupplier.get()).thenReturn(false);
+
+    mImagePipeline.prefetchToDiskCacheWithoutResult(mImageRequest, mCallerContext);
+    mImagePipeline.prefetchToDiskCacheWithoutResult(null, mCallerContext);
+
+    verifyNoMoreInteractions(mProducerSequenceFactory, mRequestListener1, mRequestListener2);
   }
 
   private void verifyPrefetchToDiskCache(
