@@ -53,10 +53,24 @@ class ImageFormatChecker private constructor() {
   }
 
   @Throws(IOException::class)
-  fun determineImageFormat(`is`: InputStream): ImageFormat {
+  fun determineImageFormat(`is`: InputStream): ImageFormat = determineImageFormat(`is`, null)
+
+  /**
+   * Checks built-in formats, then [preferredCustomCheckers], then the process-wide custom checkers
+   * using a single header read. The preferred checkers apply only to this call.
+   */
+  @Throws(IOException::class)
+  fun determineImageFormat(
+      `is`: InputStream,
+      preferredCustomCheckers: List<FormatChecker>?,
+  ): ImageFormat {
     val config = checkerConfig
-    val imageHeaderBytes = ByteArray(config.maxHeaderLength)
-    val bytesRead = readHeaderFromStream(config.maxHeaderLength, `is`, imageHeaderBytes)
+    val headerLength =
+        preferredCustomCheckers?.fold(config.maxHeaderLength) { length, checker ->
+          maxOf(length, checker.headerSize)
+        } ?: config.maxHeaderLength
+    val imageHeaderBytes = ByteArray(headerLength)
+    val bytesRead = readHeaderFromStream(headerLength, `is`, imageHeaderBytes)
     val format =
         defaultFormatChecker.determineFormat(imageHeaderBytes, bytesRead).run {
           // Temporary block until binary XML support is fully enabled
@@ -68,6 +82,12 @@ class ImageFormatChecker private constructor() {
         }
     if (format !== ImageFormat.UNKNOWN) {
       return format
+    }
+    preferredCustomCheckers?.forEach { formatChecker ->
+      val format = formatChecker.determineFormat(imageHeaderBytes, bytesRead)
+      if (format !== ImageFormat.UNKNOWN) {
+        return format
+      }
     }
     config.customCheckers?.forEach { formatChecker ->
       val format = formatChecker.determineFormat(imageHeaderBytes, bytesRead)

@@ -78,6 +78,7 @@ public class EncodedImage implements Closeable, HasExtraData {
   private @Nullable ColorSpace mColorSpace;
   private @Nullable String mSource;
   private boolean mHasParsedMetadata;
+  private boolean mUseStoredImageFormatForMetadata;
 
   private final Map<String, Object> mExtras = new HashMap<>();
 
@@ -180,6 +181,13 @@ public class EncodedImage implements Closeable, HasExtraData {
   /** Sets the image format */
   public void setImageFormat(ImageFormat imageFormat) {
     this.mImageFormat = imageFormat;
+  }
+
+  /** Uses a caller-detected format for metadata parsing on this image. */
+  public void setImageFormatForMetadataParsing(ImageFormat imageFormat) {
+    mImageFormat = imageFormat;
+    mUseStoredImageFormatForMetadata = true;
+    mHasParsedMetadata = false;
   }
 
   /** Sets the image height */
@@ -360,13 +368,13 @@ public class EncodedImage implements Closeable, HasExtraData {
 
   /** Sets the encoded image meta data if needed. */
   private void parseMetadataIfNeeded() {
-    if (mWidth < 0 || mHeight < 0) {
+    if (mUseStoredImageFormatForMetadata ? !mHasParsedMetadata : mWidth < 0 || mHeight < 0) {
       parseMetaData();
     }
   }
 
   public void parseMetaData() {
-    if (!sUseCachedMetadata) {
+    if (!sUseCachedMetadata && !mUseStoredImageFormatForMetadata) {
       internalParseMetaData();
       return;
     }
@@ -381,31 +389,35 @@ public class EncodedImage implements Closeable, HasExtraData {
   /** Sets the encoded image meta data. */
   private void internalParseMetaData() {
     final ImageFormat imageFormat =
-        // NULLSAFE_FIXME[Parameter Not Nullable]
-        ImageFormatChecker.getImageFormat_WrapIOException(getInputStream());
+        mUseStoredImageFormatForMetadata
+            ? mImageFormat
+            // NULLSAFE_FIXME[Parameter Not Nullable]
+            : ImageFormatChecker.getImageFormat_WrapIOException(getInputStream());
     mImageFormat = imageFormat;
     // A format may register a dimensions decoder for headers BitmapFactory cannot parse (e.g. a
     // custom container) or parses slowly; consult it before the default paths below, which still
     // run if it returns no dimensions. The registry is empty unless a format opts in, so existing
     // formats are unaffected.
-    final EncodedImageDimensionsDecoder dimensionsDecoder =
-        EncodedImageDimensionsDecoderRegistry.get(imageFormat);
-    Pair<Integer, Integer> dimensions = null;
-    if (dimensionsDecoder != null) {
-      dimensions = readCustomImageSize(dimensionsDecoder);
-    }
-    if (dimensions == null) {
-      // BitmapUtil.decodeDimensions has a bug where it will return 100x100 for some WebPs even
-      // though those are not its actual dimensions
-      if (DefaultImageFormats.isWebpFormat(imageFormat)) {
-        dimensions = readWebPImageSize();
-      } else {
-        dimensions = readImageMetaData().getDimensions();
+    boolean hasDimensions = mUseStoredImageFormatForMetadata && mWidth > 0 && mHeight > 0;
+    if (!hasDimensions) {
+      final EncodedImageDimensionsDecoder dimensionsDecoder =
+          EncodedImageDimensionsDecoderRegistry.get(imageFormat);
+      Pair<Integer, Integer> dimensions =
+          dimensionsDecoder == null ? null : readCustomImageSize(dimensionsDecoder);
+      if (dimensions == null) {
+        // BitmapUtil.decodeDimensions has a bug where it will return 100x100 for some WebPs even
+        // though those are not its actual dimensions
+        if (DefaultImageFormats.isWebpFormat(imageFormat)) {
+          dimensions = readWebPImageSize();
+        } else {
+          dimensions = readImageMetaData().getDimensions();
+        }
       }
+      hasDimensions = dimensions != null;
     }
     if (imageFormat == DefaultImageFormats.JPEG && mRotationAngle == UNKNOWN_ROTATION_ANGLE) {
       // Load the JPEG rotation angle only if we have the dimensions
-      if (dimensions != null) {
+      if (hasDimensions) {
         // NULLSAFE_FIXME[Parameter Not Nullable]
         mExifOrientation = JfifUtil.getOrientation(getInputStream());
         mRotationAngle = JfifUtil.getAutoRotateAngleFromOrientation(mExifOrientation);
@@ -503,6 +515,7 @@ public class EncodedImage implements Closeable, HasExtraData {
     mBytesRange = encodedImage.getBytesRange();
     mColorSpace = encodedImage.getColorSpace();
     mHasParsedMetadata = encodedImage.hasParsedMetaData();
+    mUseStoredImageFormatForMetadata = encodedImage.mUseStoredImageFormatForMetadata;
     putExtras(encodedImage.getExtras());
   }
 
