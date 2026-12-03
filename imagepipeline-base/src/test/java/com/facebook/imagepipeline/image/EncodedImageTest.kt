@@ -139,6 +139,38 @@ class EncodedImageTest {
   }
 
   @Test
+  fun testGetStoredImageFormat_notParsed_returnsUnknownWithoutParsing() {
+    val buf: PooledByteBuffer = TrivialPooledByteBuffer(
+        ByteStreams.toByteArray(
+            EncodedImageTest::class.java.getResourceAsStream("images/image.jpg")!!,
+        ),
+    )
+    CloseableReference.of(buf).use { ref ->
+      EncodedImage(ref).use { encodedImage ->
+        assertThat(encodedImage.storedImageFormat).isSameAs(ImageFormat.UNKNOWN)
+        assertThat(EncodedImage.isMetaDataAvailable(encodedImage)).isFalse()
+      }
+    }
+  }
+
+  @Test
+  fun testGetStoredImageFormat_formatSet_returnsSetFormatWithoutParsing() {
+    val buf: PooledByteBuffer = TrivialPooledByteBuffer(
+        ByteStreams.toByteArray(
+            EncodedImageTest::class.java.getResourceAsStream("images/image.jpg")!!,
+        ),
+    )
+    CloseableReference.of(buf).use { ref ->
+      EncodedImage(ref).use { encodedImage ->
+        encodedImage.imageFormat = DefaultImageFormats.PNG
+
+        assertThat(encodedImage.storedImageFormat).isSameAs(DefaultImageFormats.PNG)
+        assertThat(EncodedImage.isMetaDataAvailable(encodedImage)).isFalse()
+      }
+    }
+  }
+
+  @Test
   fun testCloseSafely() {
     val encodedImage = EncodedImage(byteBufferRef)
     EncodedImage.closeSafely(encodedImage)

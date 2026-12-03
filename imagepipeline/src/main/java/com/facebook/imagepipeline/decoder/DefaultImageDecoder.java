@@ -16,7 +16,6 @@ import com.facebook.common.references.CloseableReference;
 import com.facebook.fresco.middleware.HasExtraData;
 import com.facebook.imageformat.DefaultImageFormats;
 import com.facebook.imageformat.ImageFormat;
-import com.facebook.imageformat.ImageFormatChecker;
 import com.facebook.imagepipeline.common.ImageDecodeOptions;
 import com.facebook.imagepipeline.image.CloseableImage;
 import com.facebook.imagepipeline.image.CloseableStaticBitmap;
@@ -28,7 +27,6 @@ import com.facebook.imagepipeline.transformation.BitmapTransformation;
 import com.facebook.imagepipeline.transformation.CircularTransformation;
 import com.facebook.imagepipeline.transformation.TransformationUtils;
 import com.facebook.infer.annotation.Nullsafe;
-import java.io.InputStream;
 import java.util.Map;
 import javax.annotation.Nullable;
 
@@ -147,27 +145,14 @@ public class DefaultImageDecoder implements ImageDecoder {
       final int length,
       final QualityInfo qualityInfo,
       final ImageDecodeOptions options) {
-    if (options.customImageDecoder != null) {
-      return options.customImageDecoder.decode(encodedImage, length, qualityInfo, options);
+    if (options.customImageDecoder == null) {
+      // Parses metadata if not parsed yet, so selection uses the parsed format.
+      encodedImage.getImageFormat();
     }
-
-    ImageFormat imageFormat = encodedImage.getImageFormat();
-    if (imageFormat == null || imageFormat == ImageFormat.UNKNOWN) {
-      InputStream inputStream = encodedImage.getInputStream();
-      if (inputStream != null) {
-        imageFormat = ImageFormatChecker.getImageFormat_WrapIOException(inputStream);
-        encodedImage.setImageFormat(imageFormat);
-      }
-    }
-
-    if (mCustomDecoders != null) {
-      ImageDecoder decoder = mCustomDecoders.get(imageFormat);
-      if (decoder != null) {
-        return decoder.decode(encodedImage, length, qualityInfo, options);
-      }
-    }
-
-    return mDefaultDecoder.decode(encodedImage, length, qualityInfo, options);
+    ImageDecoder decoder =
+        ImageDecoderSelection.getImageDecoder(
+            encodedImage, options, mCustomDecoders, mDefaultDecoder);
+    return decoder.decode(encodedImage, length, qualityInfo, options);
   }
 
   private @Nullable CloseableImage decodeAnimatedFormat(

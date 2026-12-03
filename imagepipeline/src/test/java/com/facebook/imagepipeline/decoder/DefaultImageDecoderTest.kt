@@ -12,6 +12,8 @@ import com.facebook.common.memory.PooledByteBuffer
 import com.facebook.common.references.CloseableReference
 import com.facebook.common.references.ResourceReleaser
 import com.facebook.fresco.middleware.HasExtraData
+import com.facebook.imageformat.DefaultImageFormats
+import com.facebook.imageformat.ImageFormat
 import com.facebook.imagepipeline.common.ImageDecodeOptions
 import com.facebook.imagepipeline.image.EncodedImage
 import com.facebook.imagepipeline.image.ImmutableQualityInfo
@@ -180,6 +182,130 @@ class DefaultImageDecoderTest {
     inOrder(regularTransformation, intermediateTransformation) {
       verify(regularTransformation).transform(any<Bitmap>())
       verify(intermediateTransformation).transform(any<Bitmap>(), any<QualityInfo>())
+    }
+  }
+
+  @Test
+  fun decode_formatRegistered_usesRegisteredDecoder() {
+    val registeredDecoder = mock<ImageDecoder>()
+    val decoderWithCustom = DefaultImageDecoder(
+        null,
+        platformDecoder,
+        mapOf(DefaultImageFormats.JPEG to registeredDecoder),
+    )
+    val jpegImage = jpegEncodedImage()
+    val quality = ImmutableQualityInfo.FULL_QUALITY
+    val options = ImageDecodeOptions.defaults()
+
+    decoderWithCustom.decode(jpegImage, 64, quality, options)
+
+    verify(registeredDecoder).decode(jpegImage, 64, quality, options)
+    verify(platformDecoder, never())
+        .decodeJPEGFromEncodedImageWithColorSpace(any(), any(), anyOrNull(), any(), anyOrNull())
+    jpegImage.close()
+  }
+
+  @Test
+  fun decode_requestDecoderSet_winsOverRegisteredDecoder() {
+    val registeredDecoder = mock<ImageDecoder>()
+    val requestDecoder = mock<ImageDecoder>()
+    val decoderWithCustom = DefaultImageDecoder(
+        null,
+        platformDecoder,
+        mapOf(DefaultImageFormats.JPEG to registeredDecoder),
+    )
+    val jpegImage = jpegEncodedImage()
+    val quality = ImmutableQualityInfo.FULL_QUALITY
+    val options = ImageDecodeOptions.newBuilder().setCustomImageDecoder(requestDecoder).build()
+
+    decoderWithCustom.decode(jpegImage, 64, quality, options)
+
+    verify(requestDecoder).decode(jpegImage, 64, quality, options)
+    verify(registeredDecoder, never()).decode(any(), any(), any(), any())
+    jpegImage.close()
+  }
+
+  @Test
+  fun decode_formatNotRegistered_usesDefaultJpegDecode() {
+    val registeredDecoder = mock<ImageDecoder>()
+    val decoderWithCustom = DefaultImageDecoder(
+        null,
+        platformDecoder,
+        mapOf(DefaultImageFormats.PNG to registeredDecoder),
+    )
+    val jpegImage = jpegEncodedImage()
+
+    decoderWithCustom.decode(
+        jpegImage,
+        64,
+        ImmutableQualityInfo.FULL_QUALITY,
+        ImageDecodeOptions.defaults(),
+    )
+
+    verify(registeredDecoder, never()).decode(any(), any(), any(), any())
+    verify(platformDecoder)
+        .decodeJPEGFromEncodedImageWithColorSpace(any(), any(), anyOrNull(), any(), anyOrNull())
+    jpegImage.close()
+  }
+
+  @Test
+  fun decode_formatSetButMetadataNotParsed_usesParsedFormat() {
+    val customFormat = ImageFormat("CUSTOM", "custom")
+    val customDecoder = mock<ImageDecoder>()
+    val jpegDecoder = mock<ImageDecoder>()
+    val decoderWithCustom = DefaultImageDecoder(
+        null,
+        platformDecoder,
+        mapOf(customFormat to customDecoder, DefaultImageFormats.JPEG to jpegDecoder),
+    )
+    val jpegImage = jpegEncodedImage()
+    jpegImage.imageFormat = customFormat
+    val quality = ImmutableQualityInfo.FULL_QUALITY
+    val options = ImageDecodeOptions.defaults()
+
+    decoderWithCustom.decode(jpegImage, 64, quality, options)
+
+    verify(jpegDecoder).decode(jpegImage, 64, quality, options)
+    verify(customDecoder, never()).decode(any(), any(), any(), any())
+    assertThat(EncodedImage.isMetaDataAvailable(jpegImage)).isTrue()
+    jpegImage.close()
+  }
+
+  @Test
+  fun decode_requestDecoderSet_doesNotParseMetadata() {
+    val requestDecoder = mock<ImageDecoder>()
+    val jpegImage = jpegEncodedImage()
+    val options = ImageDecodeOptions.newBuilder().setCustomImageDecoder(requestDecoder).build()
+
+    decoder.decode(jpegImage, 64, ImmutableQualityInfo.FULL_QUALITY, options)
+
+    assertThat(jpegImage.storedImageFormat).isSameAs(ImageFormat.UNKNOWN)
+    assertThat(EncodedImage.isMetaDataAvailable(jpegImage)).isFalse()
+    jpegImage.close()
+  }
+
+  @Test(expected = DecodeException::class)
+  fun decode_unknownFormat_stillThrowsDecodeException() {
+    val decoderWithCustom =
+        DefaultImageDecoder(null, platformDecoder, mapOf(DefaultImageFormats.JPEG to mock()))
+
+    decoderWithCustom.decode(
+        encodedImage,
+        256,
+        ImmutableQualityInfo.FULL_QUALITY,
+        ImageDecodeOptions.defaults(),
+    )
+  }
+
+  private fun jpegEncodedImage(): EncodedImage {
+    val bytes = requireNotNull(
+        DefaultImageDecoderTest::class.java.getResourceAsStream("images/image.jpg"),
+    ) {
+      "Could not find test resource: images/image.jpg"
+    }
+        .use { it.readBytes() }
+    return CloseableReference.of<PooledByteBuffer>(TrivialPooledByteBuffer(bytes)).use {
+      EncodedImage(it)
     }
   }
 }

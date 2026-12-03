@@ -236,6 +236,14 @@ public class EncodedImage implements Closeable, HasExtraData {
   }
 
   /**
+   * Returns the image format as currently stored, without parsing metadata (dimensions, rotation,
+   * color space). Returns ImageFormat.UNKNOWN if the format has not been detected or set yet.
+   */
+  public ImageFormat getStoredImageFormat() {
+    return mImageFormat;
+  }
+
+  /**
    * @return the rotation angle if the rotation angle is known, else -1. The rotation angle may not
    *     be known if the image is incomplete (e.g. for progressive JPEGs).
    */
