@@ -449,6 +449,100 @@ public class ImagePipelineTest {
     assertThat(producerContextArgumentCaptor.getValue().getPriority()).isEqualTo(Priority.HIGH);
   }
 
+  private ImagePipeline newPipelineSkippingEmptyListeners(
+      java.util.Set<RequestListener> requestListeners,
+      java.util.Set<RequestListener2> requestListener2s) {
+    ImagePipelineImpl.setSkipEmptyRequestListeners(true);
+    try {
+      return new ImagePipelineImpl(
+          mProducerSequenceFactory,
+          new java.util.HashSet<RequestListener>(requestListeners),
+          new java.util.HashSet<RequestListener2>(requestListener2s),
+          mPrefetchEnabledSupplier,
+          mBitmapMemoryCache,
+          mEncodedMemoryCache,
+          mDiskCachesStoreSupplier,
+          mCacheKeyFactory,
+          mThreadHandoffProducerQueue,
+          mSuppressBitmapPrefetchingSupplier,
+          mLazyDataSourceSupplier,
+          null,
+          mConfig);
+    } finally {
+      ImagePipelineImpl.setSkipEmptyRequestListeners(false);
+    }
+  }
+
+  private ProducerContext fetchDecodedImageContext(
+      ImagePipeline pipeline, @javax.annotation.Nullable RequestListener requestListener) {
+    Producer<CloseableReference<CloseableImage>> decodedSequence = mock(Producer.class);
+    when(mProducerSequenceFactory.getDecodedImageProducerSequence(mImageRequest))
+        .thenReturn(decodedSequence);
+    pipeline.fetchDecodedImage(mImageRequest, mCallerContext, null, requestListener, null);
+    ArgumentCaptor<ProducerContext> context = ArgumentCaptor.forClass(ProducerContext.class);
+    verify(decodedSequence).produceResults(any(Consumer.class), context.capture());
+    return context.getValue();
+  }
+
+  @Test
+  public void testSkipEmptyRequestListeners_leavesOutListenersThePipelineDoesNotHave() {
+    ImagePipeline pipeline =
+        newPipelineSkippingEmptyListeners(
+            java.util.Collections.<RequestListener>emptySet(),
+            java.util.Collections.<RequestListener2>emptySet());
+
+    com.facebook.imagepipeline.producers.InternalProducerListener listener =
+        (com.facebook.imagepipeline.producers.InternalProducerListener)
+            fetchDecodedImageContext(pipeline, null).getProducerListener();
+
+    assertThat(listener.getProducerListener()).isNull();
+    assertThat(listener.getProducerListener2()).isNull();
+  }
+
+  @Test
+  public void testSkipEmptyRequestListeners_configFreePipelineCallsNoListeners() {
+    ImagePipelineImpl.setSkipEmptyRequestListeners(true);
+    ImagePipeline pipeline;
+    try {
+      pipeline =
+          new ImagePipelineImpl(
+              mProducerSequenceFactory,
+              mBitmapMemoryCache,
+              mEncodedMemoryCache,
+              mCacheKeyFactory,
+              mThreadHandoffProducerQueue);
+    } finally {
+      ImagePipelineImpl.setSkipEmptyRequestListeners(false);
+    }
+
+    com.facebook.imagepipeline.producers.InternalProducerListener listener =
+        (com.facebook.imagepipeline.producers.InternalProducerListener)
+            fetchDecodedImageContext(pipeline, null).getProducerListener();
+
+    assertThat(listener.getProducerListener()).isNull();
+    assertThat(listener.getProducerListener2()).isNull();
+  }
+
+  @Test
+  public void testSkipEmptyRequestListeners_stillCallsConfiguredAndPerCallListeners() {
+    RequestListener perCall = mock(RequestListener.class);
+    ImagePipeline withListeners =
+        newPipelineSkippingEmptyListeners(
+            Sets.newHashSet(mRequestListener1), Sets.newHashSet(mRequestListenerV2));
+    ProducerContext context = fetchDecodedImageContext(withListeners, null);
+    verify(mRequestListener1).onRequestStart(mImageRequest, mCallerContext, "0", false);
+    verify(mRequestListenerV2).onRequestStart(context);
+
+    ImagePipeline withoutListeners =
+        newPipelineSkippingEmptyListeners(
+            java.util.Collections.<RequestListener>emptySet(),
+            java.util.Collections.<RequestListener2>emptySet());
+    ProducerContext perCallContext = fetchDecodedImageContext(withoutListeners, perCall);
+    verify(perCall)
+        .onRequestStart(
+            eq(mImageRequest), eq(mCallerContext), eq(perCallContext.getId()), eq(false));
+  }
+
   @Test
   public void testFetchDecodedImage() {
     Producer<CloseableReference<CloseableImage>> decodedSequence = mock(Producer.class);

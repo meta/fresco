@@ -96,8 +96,18 @@ class ImagePipelineImpl(
 
   private val requestListener: RequestListener = ForwardingRequestListener(requestListeners)
   private val requestListener2: RequestListener2 = ForwardingRequestListener2(requestListener2s)
-  private val internalRequestListener = InternalRequestListener(requestListener, requestListener2)
-  private val internalRequestListener2 = InternalRequestListener(null, requestListener2)
+  // With [setSkipEmptyRequestListeners], a forwarding listener with nothing to forward to is left
+  // out of the internal listeners: `InternalProducerListener` skips a null listener, so a request
+  // with no listeners of its own makes no listener calls.
+  private val requestListenerOrNull: RequestListener? = requestListener.takeUnless {
+    skipEmptyRequestListeners && requestListeners.none { it != null }
+  }
+  private val requestListener2OrNull: RequestListener2? = requestListener2.takeUnless {
+    skipEmptyRequestListeners && requestListener2s.none { it != null }
+  }
+  private val internalRequestListener =
+      InternalRequestListener(requestListenerOrNull, requestListener2OrNull)
+  private val internalRequestListener2 = InternalRequestListener(null, requestListener2OrNull)
 
   /** @return The Bitmap MemoryCache */
   override val bitmapMemoryCache: MemoryCache<CacheKey, CloseableImage>
@@ -1312,7 +1322,7 @@ class ImagePipelineImpl(
       when {
         listener === requestListener -> internalRequestListener
         listener == null -> internalRequestListener2
-        else -> InternalRequestListener(listener, requestListener2)
+        else -> InternalRequestListener(listener, requestListener2OrNull)
       }
 
   override fun getRequestListenerForRequest(
@@ -1374,6 +1384,19 @@ class ImagePipelineImpl(
   }
 
   companion object {
+    @Volatile private var skipEmptyRequestListeners = false
+
+    /**
+     * Whether pipelines constructed from now on leave their request listeners out of every request
+     * when they have none, instead of calling their empty forwarding listeners on each request and
+     * producer event. Listeners a request or a call adds are called either way, and a pipeline with
+     * listeners is unchanged.
+     */
+    @JvmStatic
+    fun setSkipEmptyRequestListeners(skip: Boolean) {
+      skipEmptyRequestListeners = skip
+    }
+
     private val PREFETCH_EXCEPTION = CancellationException("Prefetching is not enabled")
     private val NULL_IMAGEREQUEST_EXCEPTION = CancellationException("ImageRequest is null")
     private val MODIFIED_URL_IS_NULL = CancellationException("Modified URL is null")
