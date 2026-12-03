@@ -18,20 +18,32 @@ import java.io.InputStream
 /** Detects the format of an encoded image. */
 class ImageFormatChecker private constructor() {
 
-  private var maxHeaderLength = 0
-  private var customImageFormatCheckers: List<FormatChecker>? = null
+  /**
+   * The custom checkers and the number of header bytes they and the default checker need, replaced
+   * together so that one detection never combines two configurations.
+   */
+  private class CheckerConfig(val customCheckers: List<FormatChecker>?, val maxHeaderLength: Int)
+
   private val defaultFormatChecker = DefaultImageFormatChecker()
+  // Declared after defaultFormatChecker, which createCheckerConfig reads.
+  @Volatile private var checkerConfig = createCheckerConfig(null)
   private var binaryXmlEnabled = false
 
-  init {
-    updateMaxHeaderLength()
-  }
+  /**
+   * Number of leading bytes [determineImageFormat] reads: the largest header size of the default
+   * checker and any custom checkers. It covers format detection only; reading dimensions or
+   * metadata needs more bytes. It can change when custom checkers are set: each
+   * [determineImageFormat] call uses one consistent checker list and header size, but a separate
+   * read sized by this value (for example, waiting until that many bytes have arrived) is only
+   * valid while the configuration stays unchanged.
+   */
+  val headerSize: Int
+    get() = checkerConfig.maxHeaderLength
 
   fun setCustomImageFormatCheckers(
       customImageFormatCheckers: List<FormatChecker>?,
   ): ImageFormatChecker {
-    this.customImageFormatCheckers = customImageFormatCheckers
-    updateMaxHeaderLength()
+    checkerConfig = createCheckerConfig(customImageFormatCheckers)
     return this
   }
 
@@ -42,10 +54,11 @@ class ImageFormatChecker private constructor() {
 
   @Throws(IOException::class)
   fun determineImageFormat(`is`: InputStream): ImageFormat {
-    val imageHeaderBytes = ByteArray(maxHeaderLength)
-    val headerSize = readHeaderFromStream(maxHeaderLength, `is`, imageHeaderBytes)
+    val config = checkerConfig
+    val imageHeaderBytes = ByteArray(config.maxHeaderLength)
+    val bytesRead = readHeaderFromStream(config.maxHeaderLength, `is`, imageHeaderBytes)
     val format =
-        defaultFormatChecker.determineFormat(imageHeaderBytes, headerSize).run {
+        defaultFormatChecker.determineFormat(imageHeaderBytes, bytesRead).run {
           // Temporary block until binary XML support is fully enabled
           if (this == DefaultImageFormats.BINARY_XML && !binaryXmlEnabled) {
             ImageFormat.UNKNOWN
@@ -56,8 +69,8 @@ class ImageFormatChecker private constructor() {
     if (format !== ImageFormat.UNKNOWN) {
       return format
     }
-    customImageFormatCheckers?.forEach { formatChecker ->
-      val format = formatChecker.determineFormat(imageHeaderBytes, headerSize)
+    config.customCheckers?.forEach { formatChecker ->
+      val format = formatChecker.determineFormat(imageHeaderBytes, bytesRead)
       if (format !== ImageFormat.UNKNOWN) {
         return format
       }
@@ -65,13 +78,11 @@ class ImageFormatChecker private constructor() {
     return ImageFormat.UNKNOWN
   }
 
-  private fun updateMaxHeaderLength() {
-    maxHeaderLength = defaultFormatChecker.headerSize
-    if (customImageFormatCheckers != null) {
-      for (checker in customImageFormatCheckers!!) {
-        maxHeaderLength = Math.max(maxHeaderLength, checker.headerSize)
-      }
-    }
+  private fun createCheckerConfig(customCheckers: List<FormatChecker>?): CheckerConfig {
+    val checkers = customCheckers?.toList()
+    var length = defaultFormatChecker.headerSize
+    checkers?.forEach { length = Math.max(length, it.headerSize) }
+    return CheckerConfig(checkers, length)
   }
 
   companion object {

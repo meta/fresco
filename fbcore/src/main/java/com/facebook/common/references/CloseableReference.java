@@ -257,6 +257,25 @@ public abstract class CloseableReference<T> implements Cloneable, Closeable {
   }
 
   /**
+   * Constructs a CloseableReference that does not own {@code t}: it is never released, closing the
+   * reference does nothing, and there is no finalizer or leak tracking. Use this only to hand a
+   * value owned by someone else to an API that takes a CloseableReference; the owner must keep the
+   * value alive while the reference is in use.
+   *
+   * <p>{@link #clone} returns the same reference, and {@link #isValid} stays true even after the
+   * owner releases the value. Do not pass the reference (or anything wrapping it) to code that can
+   * keep a clone beyond the call, such as caches or async producers.
+   *
+   * <p>Returns null if the parameter is null.
+   */
+  public static <T> CloseableReference<T> ofNoOp(@PropagatesNullable T t) {
+    if (t == null) {
+      return null;
+    }
+    return new NoOpCloseableReference<>(t);
+  }
+
+  /**
    * Returns the underlying Closeable if this reference is not closed yet. Otherwise
    * IllegalStateException is thrown.
    */
