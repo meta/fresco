@@ -1341,6 +1341,14 @@ class ImagePipelineImpl(
           prefetchDestination,
       )
       if (withoutResult) {
+        if (
+            requestListener == null &&
+                imageRequest.requestListener == null &&
+                requestListenerOrNull == null &&
+                requestListener2OrNull == null
+        ) {
+          settableProducerContext.putExtra(HasExtraData.KEY_RESULT_UNOBSERVED, true)
+        }
         // What the DataSource adapter would do, without the DataSource nobody reads.
         requestListener2.onRequestStart(settableProducerContext)
         producerSequence.produceResults(

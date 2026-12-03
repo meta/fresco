@@ -69,6 +69,15 @@ interface HasExtraData {
     /** Prefetch that stops at encoded bytes, asked for via `prefetchToDiskCache`. */
     const val PREFETCH_DESTINATION_DISK = "disk"
 
+    /**
+     * Set (true) on a prefetch whose result nobody reads (`prefetchToDiskCacheWithoutResult`) and
+     * whose outcome no request listener observes (none on the pipeline, the request or the call):
+     * nothing sees how it ends, so a producer that hands the work to another engine may finish it
+     * once the work is handed over. A prefetch with a listener does not carry it, so its listeners
+     * see the real outcome.
+     */
+    const val KEY_RESULT_UNOBSERVED = "result_unobserved"
+
     /* number of deduped request in BitmapMemoryCacheKeyMultiplexProducer */
     const val KEY_MULTIPLEX_BITMAP_COUNT = "multiplex_bmp_cnt"
 

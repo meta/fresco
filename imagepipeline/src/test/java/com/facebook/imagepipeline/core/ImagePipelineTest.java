@@ -209,6 +209,70 @@ public class ImagePipelineTest {
     verifyPrefetchToDiskCache(dataSource, prefetchProducerSequence, Priority.MEDIUM);
   }
 
+  private ProducerContext prefetchWithoutResultContext(ImagePipelineImpl pipeline) {
+    Producer<Void> prefetchProducerSequence = mock(Producer.class);
+    when(mProducerSequenceFactory.getEncodedImagePrefetchProducerSequence(mImageRequest))
+        .thenReturn(prefetchProducerSequence);
+    pipeline.prefetchToDiskCacheWithoutResult(mImageRequest, mCallerContext);
+    ArgumentCaptor<ProducerContext> context = ArgumentCaptor.forClass(ProducerContext.class);
+    verify(prefetchProducerSequence).produceResults(any(Consumer.class), context.capture());
+    return context.getValue();
+  }
+
+  @Test
+  public void testPrefetchToDiskCacheWithoutResult_noListenerAnywhere_isMarkedUnobserved() {
+    ImagePipelineImpl pipeline =
+        newPipelineSkippingEmptyListeners(
+            java.util.Collections.<RequestListener>emptySet(),
+            java.util.Collections.<RequestListener2>emptySet());
+
+    assertThat(
+            prefetchWithoutResultContext(pipeline)
+                .<Boolean>getExtra(HasExtraData.KEY_RESULT_UNOBSERVED))
+        .isTrue();
+  }
+
+  @Test
+  public void testPrefetchToDiskCacheWithoutResult_aRequestsOwnListener_observesIt() {
+    ImagePipelineImpl pipeline =
+        newPipelineSkippingEmptyListeners(
+            java.util.Collections.<RequestListener>emptySet(),
+            java.util.Collections.<RequestListener2>emptySet());
+    when(mImageRequest.getRequestListener()).thenReturn(mock(RequestListener.class));
+
+    assertThat(
+            prefetchWithoutResultContext(pipeline)
+                .<Boolean>getExtra(HasExtraData.KEY_RESULT_UNOBSERVED))
+        .isNull();
+  }
+
+  @Test
+  public void testPrefetchToDiskCacheWithoutResult_emptyListenersKeptWithoutTheSkip_observeIt() {
+    // Without `setSkipEmptyRequestListeners` the pipeline keeps its forwarding listeners even when
+    // they forward to nothing, so it is not marked: the skip is what tells the pipeline nothing
+    // listens.
+    ImagePipelineImpl pipeline =
+        new ImagePipelineImpl(
+            mProducerSequenceFactory,
+            new java.util.HashSet<RequestListener>(),
+            new java.util.HashSet<RequestListener2>(),
+            mPrefetchEnabledSupplier,
+            mBitmapMemoryCache,
+            mEncodedMemoryCache,
+            mDiskCachesStoreSupplier,
+            mCacheKeyFactory,
+            mThreadHandoffProducerQueue,
+            mSuppressBitmapPrefetchingSupplier,
+            mLazyDataSourceSupplier,
+            null,
+            mConfig);
+
+    assertThat(
+            prefetchWithoutResultContext(pipeline)
+                .<Boolean>getExtra(HasExtraData.KEY_RESULT_UNOBSERVED))
+        .isNull();
+  }
+
   @Test
   public void testPrefetchToDiskCacheWithoutResult_runsThePrefetchAndTellsTheListeners() {
     Producer<Void> prefetchProducerSequence = mock(Producer.class);
@@ -229,6 +293,8 @@ public class ImagePipelineTest {
         .isEqualTo(ImageRequest.RequestLevel.FULL_FETCH);
     assertThat(context.getValue().<String>getExtra(HasExtraData.KEY_PREFETCH_DESTINATION))
         .isEqualTo(HasExtraData.PREFETCH_DESTINATION_DISK);
+    // The pipeline's request listener observes it, so it is not marked unobserved.
+    assertThat(context.getValue().<Boolean>getExtra(HasExtraData.KEY_RESULT_UNOBSERVED)).isNull();
 
     consumer.getValue().onNewResult(null, Consumer.IS_LAST);
     verify(mRequestListener1).onRequestSuccess(mImageRequest, "0", true);
@@ -335,7 +401,7 @@ public class ImagePipelineTest {
     try (CloseableReference<CloseableImage> cached =
         CloseableReference.of(mock(CloseableImage.class))) {
       when(mBitmapMemoryCache.get(key)).thenAnswer(invocation -> cached.clone());
-      ImagePipeline pipeline =
+      ImagePipelineImpl pipeline =
           new ImagePipelineImpl(
               mProducerSequenceFactory,
               mBitmapMemoryCache,
@@ -361,7 +427,7 @@ public class ImagePipelineTest {
     try (CloseableReference<PooledByteBuffer> cached =
         CloseableReference.of(mock(PooledByteBuffer.class))) {
       when(mEncodedMemoryCache.get(key)).thenAnswer(invocation -> cached.clone());
-      ImagePipeline pipeline =
+      ImagePipelineImpl pipeline =
           new ImagePipelineImpl(
               mProducerSequenceFactory,
               mBitmapMemoryCache,
@@ -502,7 +568,7 @@ public class ImagePipelineTest {
     assertThat(producerContextArgumentCaptor.getValue().getPriority()).isEqualTo(Priority.HIGH);
   }
 
-  private ImagePipeline newPipelineSkippingEmptyListeners(
+  private ImagePipelineImpl newPipelineSkippingEmptyListeners(
       java.util.Set<RequestListener> requestListeners,
       java.util.Set<RequestListener2> requestListener2s) {
     ImagePipelineImpl.setSkipEmptyRequestListeners(true);
@@ -539,7 +605,7 @@ public class ImagePipelineTest {
 
   @Test
   public void testSkipEmptyRequestListeners_leavesOutListenersThePipelineDoesNotHave() {
-    ImagePipeline pipeline =
+    ImagePipelineImpl pipeline =
         newPipelineSkippingEmptyListeners(
             java.util.Collections.<RequestListener>emptySet(),
             java.util.Collections.<RequestListener2>emptySet());
@@ -555,7 +621,7 @@ public class ImagePipelineTest {
   @Test
   public void testSkipEmptyRequestListeners_configFreePipelineCallsNoListeners() {
     ImagePipelineImpl.setSkipEmptyRequestListeners(true);
-    ImagePipeline pipeline;
+    ImagePipelineImpl pipeline;
     try {
       pipeline =
           new ImagePipelineImpl(
