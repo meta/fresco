@@ -8,6 +8,7 @@
 package com.facebook.imagepipeline.decoder
 
 import android.graphics.Bitmap
+import com.facebook.common.internal.Suppliers
 import com.facebook.common.memory.PooledByteBuffer
 import com.facebook.common.references.CloseableReference
 import com.facebook.common.references.ResourceReleaser
@@ -15,6 +16,8 @@ import com.facebook.fresco.middleware.HasExtraData
 import com.facebook.imageformat.DefaultImageFormats
 import com.facebook.imageformat.ImageFormat
 import com.facebook.imagepipeline.common.ImageDecodeOptions
+import com.facebook.imagepipeline.common.TooManyBitmapsException
+import com.facebook.imagepipeline.image.CloseableStaticBitmap
 import com.facebook.imagepipeline.image.EncodedImage
 import com.facebook.imagepipeline.image.ImmutableQualityInfo
 import com.facebook.imagepipeline.image.QualityInfo
@@ -296,6 +299,248 @@ class DefaultImageDecoderTest {
         ImageDecodeOptions.defaults(),
     )
   }
+
+  @Test
+  fun decode_unknownFormat_platformDecodeOptionOff_throwsDecodeExceptionWithoutPlatformDecode() {
+    val error = runCatching {
+      unknownFormatDecoder(decodeUnknownFormatWithPlatformDecoder = false)
+          .decode(
+              encodedImage,
+              256,
+              ImmutableQualityInfo.FULL_QUALITY,
+              ImageDecodeOptions.defaults(),
+          )
+    }
+        .exceptionOrNull()
+
+    assertThat(error).isInstanceOf(DecodeException::class.java)
+    verify(platformDecoder, never())
+        .decodeFromEncodedImageWithColorSpace(any(), any(), anyOrNull(), anyOrNull())
+  }
+
+  @Test
+  fun decode_unknownFormat_platformDecodeOptionOn_usesPlatformDecoder() {
+    whenever(
+        platformDecoder.decodeFromEncodedImageWithColorSpace(
+            any(),
+            any(),
+            anyOrNull(),
+            anyOrNull(),
+        ),
+    )
+        .thenReturn(bitmapRef.clone())
+    val refCountBeforeDecode = bitmapRef.underlyingReferenceTestOnly.refCountTestOnly
+
+    val result =
+        unknownFormatDecoder(decodeUnknownFormatWithPlatformDecoder = true)
+            .decode(
+                encodedImage,
+                256,
+                ImmutableQualityInfo.FULL_QUALITY,
+                ImageDecodeOptions.defaults(),
+            )
+
+    assertThat(result).isInstanceOf(CloseableStaticBitmap::class.java)
+    assertThat((result as CloseableStaticBitmap).underlyingBitmap).isSameAs(bitmap)
+    result.close()
+    assertThat(bitmapRef.underlyingReferenceTestOnly.refCountTestOnly)
+        .isEqualTo(refCountBeforeDecode - 1)
+  }
+
+  @Test
+  fun decode_unknownFormat_platformDecodeOptionOn_platformThrows_throwsDecodeExceptionWithCause() {
+    val platformError = IllegalArgumentException()
+    whenever(
+        platformDecoder.decodeFromEncodedImageWithColorSpace(
+            any(),
+            any(),
+            anyOrNull(),
+            anyOrNull(),
+        ),
+    )
+        .thenThrow(platformError)
+
+    val error = runCatching {
+      unknownFormatDecoder(decodeUnknownFormatWithPlatformDecoder = true)
+          .decode(
+              encodedImage,
+              256,
+              ImmutableQualityInfo.FULL_QUALITY,
+              ImageDecodeOptions.defaults(),
+          )
+    }
+        .exceptionOrNull()
+
+    assertThat(error).isInstanceOf(DecodeException::class.java)
+    assertThat(error?.message).isEqualTo("unknown image format")
+    assertThat(error?.cause).isSameAs(platformError)
+    assertThat((error as DecodeException).encodedImage).isSameAs(encodedImage)
+  }
+
+  @Test
+  fun decode_unknownFormat_platformDecodeOptionOn_platformReturnsNull_throwsDecodeException() {
+    whenever(
+        platformDecoder.decodeFromEncodedImageWithColorSpace(
+            any(),
+            any(),
+            anyOrNull(),
+            anyOrNull(),
+        ),
+    )
+        .thenReturn(null)
+
+    val error = runCatching {
+      unknownFormatDecoder(decodeUnknownFormatWithPlatformDecoder = true)
+          .decode(
+              encodedImage,
+              256,
+              ImmutableQualityInfo.FULL_QUALITY,
+              ImageDecodeOptions.defaults(),
+          )
+    }
+        .exceptionOrNull()
+
+    assertThat(error).isInstanceOf(DecodeException::class.java)
+    assertThat(error?.message).isEqualTo("unknown image format")
+    assertThat(error?.cause).isNull()
+    verify(platformDecoder)
+        .decodeFromEncodedImageWithColorSpace(any(), any(), anyOrNull(), anyOrNull())
+  }
+
+  @Test
+  fun decode_unknownFormat_platformDecodeOptionOn_bitmapPoolFull_propagatesPoolError() {
+    val poolError = TooManyBitmapsException("pool full")
+    whenever(
+        platformDecoder.decodeFromEncodedImageWithColorSpace(
+            any(),
+            any(),
+            anyOrNull(),
+            anyOrNull(),
+        ),
+    )
+        .thenThrow(poolError)
+
+    val error = runCatching {
+      unknownFormatDecoder(decodeUnknownFormatWithPlatformDecoder = true)
+          .decode(
+              encodedImage,
+              256,
+              ImmutableQualityInfo.FULL_QUALITY,
+              ImageDecodeOptions.defaults(),
+          )
+    }
+        .exceptionOrNull()
+
+    assertThat(error).isSameAs(poolError)
+  }
+
+  @Test
+  fun decode_unknownFormat_platformDecodeOptionOn_transformationThrows_propagatesTransformationError() {
+    val transformationError = IllegalStateException("transformation failed")
+    val transformation = mock<BitmapTransformation>()
+    whenever(transformation.transform(any())).thenThrow(transformationError)
+    whenever(
+        platformDecoder.decodeFromEncodedImageWithColorSpace(
+            any(),
+            any(),
+            anyOrNull(),
+            anyOrNull(),
+        ),
+    )
+        .thenReturn(bitmapRef.clone())
+    val refCountBeforeDecode = bitmapRef.underlyingReferenceTestOnly.refCountTestOnly
+
+    val error = runCatching {
+      unknownFormatDecoder(decodeUnknownFormatWithPlatformDecoder = true)
+          .decode(
+              encodedImage,
+              256,
+              ImmutableQualityInfo.FULL_QUALITY,
+              ImageDecodeOptions.newBuilder().setBitmapTransformation(transformation).build(),
+          )
+    }
+        .exceptionOrNull()
+
+    assertThat(error).isSameAs(transformationError)
+    assertThat(bitmapRef.underlyingReferenceTestOnly.refCountTestOnly)
+        .isEqualTo(refCountBeforeDecode - 1)
+  }
+
+  @Test
+  fun decode_platformDecodeOptionOn_knownFormatsUnchanged() {
+    val pngDecoder = mock<ImageDecoder>()
+    val decoderWithOption = DefaultImageDecoder(
+        null,
+        platformDecoder,
+        mapOf(DefaultImageFormats.PNG to pngDecoder),
+        Suppliers.BOOLEAN_FALSE,
+        null,
+        true,
+    )
+    val jpegImage = jpegEncodedImage()
+
+    val result =
+        decoderWithOption.decode(
+            jpegImage,
+            64,
+            ImmutableQualityInfo.FULL_QUALITY,
+            ImageDecodeOptions.defaults(),
+        )
+
+    verify(pngDecoder, never()).decode(any(), any(), any(), any())
+    verify(platformDecoder)
+        .decodeJPEGFromEncodedImageWithColorSpace(any(), any(), anyOrNull(), any(), anyOrNull())
+    verify(platformDecoder, never())
+        .decodeFromEncodedImageWithColorSpace(any(), any(), anyOrNull(), anyOrNull())
+    result?.close()
+    jpegImage.close()
+  }
+
+  @Test
+  fun decode_unknownFormat_platformDecodeOptionOn_registeredDecoderForUnknownWins() {
+    val unknownDecoder = mock<ImageDecoder>()
+    val decoderWithOption = DefaultImageDecoder(
+        null,
+        platformDecoder,
+        mapOf(ImageFormat.UNKNOWN to unknownDecoder),
+        Suppliers.BOOLEAN_FALSE,
+        null,
+        true,
+    )
+    val quality = ImmutableQualityInfo.FULL_QUALITY
+    val options = ImageDecodeOptions.defaults()
+
+    decoderWithOption.decode(encodedImage, 256, quality, options)
+
+    verify(unknownDecoder).decode(encodedImage, 256, quality, options)
+    verify(platformDecoder, never())
+        .decodeFromEncodedImageWithColorSpace(any(), any(), anyOrNull(), anyOrNull())
+  }
+
+  @Test
+  fun decode_unknownFormat_platformDecodeOptionOn_requestDecoderWins() {
+    val requestDecoder = mock<ImageDecoder>()
+    val quality = ImmutableQualityInfo.FULL_QUALITY
+    val options = ImageDecodeOptions.newBuilder().setCustomImageDecoder(requestDecoder).build()
+
+    unknownFormatDecoder(decodeUnknownFormatWithPlatformDecoder = true)
+        .decode(encodedImage, 256, quality, options)
+
+    verify(requestDecoder).decode(encodedImage, 256, quality, options)
+    verify(platformDecoder, never())
+        .decodeFromEncodedImageWithColorSpace(any(), any(), anyOrNull(), anyOrNull())
+  }
+
+  private fun unknownFormatDecoder(
+      decodeUnknownFormatWithPlatformDecoder: Boolean,
+  ) = DefaultImageDecoder(
+      null,
+      platformDecoder,
+      mapOf(DefaultImageFormats.JPEG to mock()),
+      Suppliers.BOOLEAN_FALSE,
+      null,
+      decodeUnknownFormatWithPlatformDecoder,
+  )
 
   private fun jpegEncodedImage(): EncodedImage {
     val bytes = requireNotNull(

@@ -17,6 +17,7 @@ import com.facebook.fresco.middleware.HasExtraData;
 import com.facebook.imageformat.DefaultImageFormats;
 import com.facebook.imageformat.ImageFormat;
 import com.facebook.imagepipeline.common.ImageDecodeOptions;
+import com.facebook.imagepipeline.common.TooManyBitmapsException;
 import com.facebook.imagepipeline.image.CloseableImage;
 import com.facebook.imagepipeline.image.CloseableStaticBitmap;
 import com.facebook.imagepipeline.image.EncodedImage;
@@ -51,6 +52,7 @@ public class DefaultImageDecoder implements ImageDecoder {
   private final PlatformDecoder mPlatformDecoder;
   private final Supplier<Boolean> mEnableEncodedImageColorSpaceUsage;
   private final @Nullable BitmapTransformation mDefaultIntermediateTransformation;
+  private final boolean mDecodeUnknownFormatWithPlatformDecoder;
 
   private final ImageDecoder mDefaultDecoder =
       new ImageDecoder() {
@@ -76,7 +78,26 @@ public class DefaultImageDecoder implements ImageDecoder {
           } else if (imageFormat == DefaultImageFormats.BINARY_XML) {
             return decodeXml(encodedImage, length, qualityInfo, options);
           } else if (imageFormat == ImageFormat.UNKNOWN) {
-            throw new DecodeException("unknown image format", encodedImage);
+            if (!mDecodeUnknownFormatWithPlatformDecoder) {
+              throw new DecodeException("unknown image format", encodedImage);
+            }
+            // Only a failed platform decode is reported as a format rejection. Bitmap pool limits
+            // and errors after a successful decode (for example in the bitmap transformation)
+            // propagate as they are.
+            CloseableReference<Bitmap> bitmapReference;
+            try {
+              bitmapReference =
+                  mPlatformDecoder.decodeFromEncodedImageWithColorSpace(
+                      encodedImage, options.bitmapConfig, null, options.colorSpace);
+            } catch (TooManyBitmapsException e) {
+              throw e;
+            } catch (RuntimeException e) {
+              throw new DecodeException("unknown image format", e, encodedImage);
+            }
+            if (bitmapReference == null) {
+              throw new DecodeException("unknown image format", encodedImage);
+            }
+            return toCloseableStaticBitmap(encodedImage, options, bitmapReference);
           }
           return decodeStaticImage(encodedImage, options);
         }
@@ -123,11 +144,32 @@ public class DefaultImageDecoder implements ImageDecoder {
       @Nullable Map<ImageFormat, ImageDecoder> customDecoders,
       final Supplier<Boolean> enableEncodedImageColorSpaceUsage,
       @Nullable final BitmapTransformation defaultIntermediateTransformation) {
+    this(
+        xmlDecoder,
+        platformDecoder,
+        customDecoders,
+        enableEncodedImageColorSpaceUsage,
+        defaultIntermediateTransformation,
+        false);
+  }
+
+  /**
+   * @param decodeUnknownFormatWithPlatformDecoder if true, images of unknown format are passed to
+   *     the platform decoder instead of failing with a {@link DecodeException}
+   */
+  public DefaultImageDecoder(
+      @Nullable final ImageDecoder xmlDecoder,
+      final PlatformDecoder platformDecoder,
+      @Nullable Map<ImageFormat, ImageDecoder> customDecoders,
+      final Supplier<Boolean> enableEncodedImageColorSpaceUsage,
+      @Nullable final BitmapTransformation defaultIntermediateTransformation,
+      final boolean decodeUnknownFormatWithPlatformDecoder) {
     mXmlDecoder = xmlDecoder;
     mPlatformDecoder = platformDecoder;
     mCustomDecoders = customDecoders;
     mEnableEncodedImageColorSpaceUsage = enableEncodedImageColorSpaceUsage;
     mDefaultIntermediateTransformation = defaultIntermediateTransformation;
+    mDecodeUnknownFormatWithPlatformDecoder = decodeUnknownFormatWithPlatformDecoder;
   }
 
   /**
@@ -183,9 +225,21 @@ public class DefaultImageDecoder implements ImageDecoder {
    */
   public CloseableStaticBitmap decodeStaticImage(
       final EncodedImage encodedImage, ImageDecodeOptions options) {
-    CloseableReference<Bitmap> bitmapReference =
+    return toCloseableStaticBitmap(
+        encodedImage,
+        options,
         mPlatformDecoder.decodeFromEncodedImageWithColorSpace(
-            encodedImage, options.bitmapConfig, null, options.colorSpace);
+            encodedImage, options.bitmapConfig, null, options.colorSpace));
+  }
+
+  /**
+   * Applies the request's transformation to a decoded bitmap and wraps it; closes the reference.
+   * Throws a {@link NullPointerException} if {@code bitmapReference} is null.
+   */
+  private CloseableStaticBitmap toCloseableStaticBitmap(
+      final EncodedImage encodedImage,
+      ImageDecodeOptions options,
+      @Nullable CloseableReference<Bitmap> bitmapReference) {
     try {
       boolean didApplyTransformation =
           TransformationUtils.maybeApplyTransformation(

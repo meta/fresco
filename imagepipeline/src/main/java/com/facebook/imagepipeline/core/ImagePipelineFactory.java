@@ -15,6 +15,7 @@ import com.facebook.common.internal.AndroidPredicates;
 import com.facebook.common.internal.Objects;
 import com.facebook.common.internal.Preconditions;
 import com.facebook.common.internal.Supplier;
+import com.facebook.common.internal.Suppliers;
 import com.facebook.common.logging.FLog;
 import com.facebook.common.memory.PooledByteBuffer;
 import com.facebook.common.references.CloseableReference;
@@ -354,7 +355,9 @@ public class ImagePipelineFactory {
                   xmlDecoder,
                   getPlatformDecoder(),
                   allDecoders,
-                  mConfig.getDefaultIntermediateImageBitmapTransformation());
+                  Suppliers.BOOLEAN_FALSE,
+                  mConfig.getDefaultIntermediateImageBitmapTransformation(),
+                  mConfig.getExperiments().getDecodeUnknownFormatWithPlatformDecoder());
         } else {
           Map<ImageFormat, ImageDecoder> allDecoders = new HashMap<>();
           addAnimatedDecoders(allDecoders);
@@ -367,7 +370,9 @@ public class ImagePipelineFactory {
                   xmlDecoder,
                   getPlatformDecoder(),
                   allDecoders,
-                  mConfig.getDefaultIntermediateImageBitmapTransformation());
+                  Suppliers.BOOLEAN_FALSE,
+                  mConfig.getDefaultIntermediateImageBitmapTransformation(),
+                  mConfig.getExperiments().getDecodeUnknownFormatWithPlatformDecoder());
           // Add custom image formats if needed
           ImageFormatChecker.getInstance()
               .setCustomImageFormatCheckers(

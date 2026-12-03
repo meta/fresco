@@ -103,6 +103,15 @@ class ImagePipelineExperiments private constructor(builder: Builder) {
   val usePostprocessorDuringDecodedPrefetch: Boolean
   val encodedImageRequestTransformer: ((ImageRequest) -> ImageRequest)?
 
+  /**
+   * Whether `DefaultImageDecoder` hands images of unknown format to the platform decoder instead of
+   * failing them with a `DecodeException`. The platform decoder may still be able to decode formats
+   * that `ImageFormatChecker` does not recognize. Only applies to the `DefaultImageDecoder` that
+   * `ImagePipelineFactory` builds; apps that set their own `ImagePipelineConfig.imageDecoder` pass
+   * the option to `DefaultImageDecoder` themselves.
+   */
+  val decodeUnknownFormatWithPlatformDecoder: Boolean
+
   class Builder(private val configBuilder: ImagePipelineConfig.Builder) {
     @JvmField var shouldUseDecodingBufferHelper = false
     @JvmField var webpErrorLogger: WebpErrorLogger? = null
@@ -189,6 +198,8 @@ class ImagePipelineExperiments private constructor(builder: Builder) {
     @JvmField var usePostprocessorDuringDecodedPrefetch = false
 
     @JvmField var encodedImageRequestTransformer: ((ImageRequest) -> ImageRequest)? = null
+
+    @JvmField var decodeUnknownFormatWithPlatformDecoder = false
 
     private fun asBuilder(block: () -> Unit): Builder {
       block()
@@ -505,6 +516,11 @@ class ImagePipelineExperiments private constructor(builder: Builder) {
         encodedImageRequestTransformer: ((ImageRequest) -> ImageRequest)?,
     ) = asBuilder { this.encodedImageRequestTransformer = encodedImageRequestTransformer }
 
+    fun setDecodeUnknownFormatWithPlatformDecoder(decodeUnknownFormatWithPlatformDecoder: Boolean) =
+        asBuilder {
+          this.decodeUnknownFormatWithPlatformDecoder = decodeUnknownFormatWithPlatformDecoder
+        }
+
     fun build(): ImagePipelineExperiments = ImagePipelineExperiments(this)
   }
 
@@ -658,6 +674,7 @@ class ImagePipelineExperiments private constructor(builder: Builder) {
     usePostprocessorDuringDecodedPrefetch = builder.usePostprocessorDuringDecodedPrefetch
     // Null when unset: fetchEncodedImage submits the request unchanged (identity).
     encodedImageRequestTransformer = builder.encodedImageRequestTransformer
+    decodeUnknownFormatWithPlatformDecoder = builder.decodeUnknownFormatWithPlatformDecoder
   }
 
   companion object {
