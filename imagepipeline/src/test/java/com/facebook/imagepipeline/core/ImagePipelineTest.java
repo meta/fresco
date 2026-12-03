@@ -9,6 +9,7 @@ package com.facebook.imagepipeline.core;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.any;
 import static org.mockito.Mockito.mock;
@@ -571,6 +572,13 @@ public class ImagePipelineTest {
   private ImagePipelineImpl newPipelineSkippingEmptyListeners(
       java.util.Set<RequestListener> requestListeners,
       java.util.Set<RequestListener2> requestListener2s) {
+    return newPipelineSkippingEmptyListeners(requestListeners, requestListener2s, mConfig);
+  }
+
+  private ImagePipelineImpl newPipelineSkippingEmptyListeners(
+      java.util.Set<RequestListener> requestListeners,
+      java.util.Set<RequestListener2> requestListener2s,
+      @javax.annotation.Nullable ImagePipelineConfigInterface config) {
     ImagePipelineImpl.setSkipEmptyRequestListeners(true);
     try {
       return new ImagePipelineImpl(
@@ -586,7 +594,7 @@ public class ImagePipelineTest {
           mSuppressBitmapPrefetchingSupplier,
           mLazyDataSourceSupplier,
           null,
-          mConfig);
+          config);
     } finally {
       ImagePipelineImpl.setSkipEmptyRequestListeners(false);
     }
@@ -601,6 +609,124 @@ public class ImagePipelineTest {
     ArgumentCaptor<ProducerContext> context = ArgumentCaptor.forClass(ProducerContext.class);
     verify(decodedSequence).produceResults(any(Consumer.class), context.capture());
     return context.getValue();
+  }
+
+  private Producer<CloseableReference<CloseableImage>> directFetchSequence(
+      @javax.annotation.Nullable DataSource<CloseableReference<CloseableImage>> served) {
+    Producer<CloseableReference<CloseableImage>> sequence =
+        mock(
+            Producer.class,
+            org.mockito.Mockito.withSettings()
+                .extraInterfaces(com.facebook.imagepipeline.producers.DirectFetchProducer.class));
+    when(((com.facebook.imagepipeline.producers.DirectFetchProducer) sequence)
+            .fetchDirectly(any(), any(), any(), any(), anyBoolean(), any(), any(), any()))
+        .thenReturn(served);
+    when(mProducerSequenceFactory.getDecodedImageProducerSequence(mImageRequest))
+        .thenReturn(sequence);
+    return sequence;
+  }
+
+  private DataSource<CloseableReference<CloseableImage>> fetchDirectly(
+      ImagePipeline pipeline, @javax.annotation.Nullable RequestListener requestListener) {
+    ImagePipelineImpl.setDirectFetch(true);
+    try {
+      return pipeline.fetchDecodedImage(
+          mImageRequest,
+          mCallerContext,
+          ImageRequest.RequestLevel.DISK_CACHE,
+          requestListener,
+          "ui");
+    } finally {
+      ImagePipelineImpl.setDirectFetch(false);
+    }
+  }
+
+  private ImagePipeline pipelineWithoutListeners() {
+    return newPipelineSkippingEmptyListeners(
+        java.util.Collections.<RequestListener>emptySet(),
+        java.util.Collections.<RequestListener2>emptySet());
+  }
+
+  @Test
+  public void testDirectFetch_returnsTheSequencesDataSourceWithTheSubmitsContextValues() {
+    DataSource<CloseableReference<CloseableImage>> served = mock(DataSource.class);
+    Producer<CloseableReference<CloseableImage>> sequence = directFetchSequence(served);
+    when(mImageRequest.getLowestPermittedRequestLevel())
+        .thenReturn(ImageRequest.RequestLevel.FULL_FETCH);
+    when(mImageRequest.getProgressiveRenderingEnabled()).thenReturn(true);
+
+    assertThat(fetchDirectly(pipelineWithoutListeners(), null)).isSameAs(served);
+
+    verify((com.facebook.imagepipeline.producers.DirectFetchProducer) sequence)
+        .fetchDirectly(
+            eq(mImageRequest),
+            any(),
+            eq(mCallerContext),
+            eq(ImageRequest.RequestLevel.DISK_CACHE),
+            eq(true),
+            eq("ui"),
+            org.mockito.ArgumentMatchers.isNull(),
+            eq(mConfig));
+    verify(sequence, never()).produceResults(any(Consumer.class), any(ProducerContext.class));
+  }
+
+  @Test
+  public void testDirectFetch_aPipelineWithoutAConfigPassesNone() {
+    DataSource<CloseableReference<CloseableImage>> served = mock(DataSource.class);
+    Producer<CloseableReference<CloseableImage>> sequence = directFetchSequence(served);
+    ImagePipeline pipeline =
+        newPipelineSkippingEmptyListeners(
+            java.util.Collections.<RequestListener>emptySet(),
+            java.util.Collections.<RequestListener2>emptySet(),
+            null);
+
+    assertThat(fetchDirectly(pipeline, null)).isSameAs(served);
+
+    verify((com.facebook.imagepipeline.producers.DirectFetchProducer) sequence)
+        .fetchDirectly(
+            any(),
+            any(),
+            any(),
+            any(),
+            anyBoolean(),
+            any(),
+            any(),
+            org.mockito.ArgumentMatchers.isNull());
+  }
+
+  @Test
+  public void testDirectFetch_submitsAsUsualWhenTheSequenceDeclines() {
+    Producer<CloseableReference<CloseableImage>> sequence = directFetchSequence(null);
+
+    fetchDirectly(pipelineWithoutListeners(), null);
+
+    verify(sequence).produceResults(any(Consumer.class), any(ProducerContext.class));
+  }
+
+  @Test
+  public void testDirectFetch_notWhenSomethingListens() {
+    Producer<CloseableReference<CloseableImage>> sequence =
+        directFetchSequence(mock(DataSource.class));
+
+    // A listener of the call's own, then mImagePipeline, which has request listeners.
+    fetchDirectly(pipelineWithoutListeners(), mock(RequestListener.class));
+    fetchDirectly(mImagePipeline, null);
+
+    verify((com.facebook.imagepipeline.producers.DirectFetchProducer) sequence, never())
+        .fetchDirectly(any(), any(), any(), any(), anyBoolean(), any(), any(), any());
+    verify(sequence, times(2)).produceResults(any(Consumer.class), any(ProducerContext.class));
+  }
+
+  @Test
+  public void testDirectFetch_offByDefault() {
+    Producer<CloseableReference<CloseableImage>> sequence =
+        directFetchSequence(mock(DataSource.class));
+
+    pipelineWithoutListeners().fetchDecodedImage(mImageRequest, mCallerContext);
+
+    verify((com.facebook.imagepipeline.producers.DirectFetchProducer) sequence, never())
+        .fetchDirectly(any(), any(), any(), any(), anyBoolean(), any(), any(), any());
+    verify(sequence).produceResults(any(Consumer.class), any(ProducerContext.class));
   }
 
   @Test

@@ -36,6 +36,7 @@ import com.facebook.imagepipeline.listener.ForwardingRequestListener
 import com.facebook.imagepipeline.listener.ForwardingRequestListener2
 import com.facebook.imagepipeline.listener.RequestListener
 import com.facebook.imagepipeline.listener.RequestListener2
+import com.facebook.imagepipeline.producers.DirectFetchProducer
 import com.facebook.imagepipeline.producers.InternalRequestListener
 import com.facebook.imagepipeline.producers.Producer
 import com.facebook.imagepipeline.producers.SettableProducerContext
@@ -273,14 +274,23 @@ class ImagePipelineImpl(
     }
     return try {
       val producerSequence = producerSequenceFactory.getDecodedImageProducerSequence(imageRequest)
-      submitFetchRequest(
+      fetchedDirectly(
           producerSequence,
           imageRequest,
           lowestPermittedRequestLevelOnSubmit ?: RequestLevel.FULL_FETCH,
           callerContext,
           requestListener,
           uiComponentId,
+          null,
       )
+          ?: submitFetchRequest(
+              producerSequence,
+              imageRequest,
+              lowestPermittedRequestLevelOnSubmit ?: RequestLevel.FULL_FETCH,
+              callerContext,
+              requestListener,
+              uiComponentId,
+          )
     } catch (exception: Exception) {
       DataSources.immediateFailedDataSource(exception)
     }
@@ -378,7 +388,7 @@ class ImagePipelineImpl(
     }
     return try {
       val producerSequence = producerSequenceFactory.getDecodedImageProducerSequence(imageRequest)
-      submitFetchRequest(
+      fetchedDirectly(
           producerSequence,
           imageRequest,
           lowestPermittedRequestLevelOnSubmit,
@@ -387,6 +397,15 @@ class ImagePipelineImpl(
           uiComponentId,
           extras,
       )
+          ?: submitFetchRequest(
+              producerSequence,
+              imageRequest,
+              lowestPermittedRequestLevelOnSubmit,
+              callerContext,
+              requestListener,
+              uiComponentId,
+              extras,
+          )
     } catch (exception: Exception) {
       DataSources.immediateFailedDataSource(exception)
     }
@@ -1213,6 +1232,47 @@ class ImagePipelineImpl(
     }
   }
 
+  /**
+   * With [setDirectFetch], has a [DirectFetchProducer] sequence serve a decoded fetch itself when
+   * nothing would observe the producer context and listener calls [submitFetchRequest] would make
+   * for it: no request listener on this pipeline, [imageRequest] or the call. The context values
+   * are the ones [submitFetchRequest] would set. Null when the fetch is not served directly.
+   */
+  private fun fetchedDirectly(
+      producerSequence: Producer<CloseableReference<CloseableImage>>,
+      imageRequest: ImageRequest,
+      lowestPermittedRequestLevelOnSubmit: RequestLevel,
+      callerContext: Any?,
+      requestListener: RequestListener?,
+      uiComponentId: String?,
+      extras: Map<String, *>?,
+  ): DataSource<CloseableReference<CloseableImage>>? {
+    if (
+        !directFetch ||
+            producerSequence !is DirectFetchProducer ||
+            requestListener != null ||
+            requestListenerOrNull != null ||
+            requestListener2OrNull != null ||
+            imageRequest.requestListener != null
+    ) {
+      return null
+    }
+    callerContextVerifier?.verifyCallerContext(callerContext, false)
+    return producerSequence.fetchDirectly(
+        imageRequest,
+        generateUniqueFutureId(),
+        callerContext,
+        RequestLevel.getMax(
+            imageRequest.lowestPermittedRequestLevel,
+            lowestPermittedRequestLevelOnSubmit,
+        ),
+        imageRequest.progressiveRenderingEnabled || !UriUtil.isNetworkUri(imageRequest.sourceUri),
+        uiComponentId,
+        extras,
+        imagePipelineConfig,
+    )
+  }
+
   private fun <T> submitFetchRequest(
       producerSequence: Producer<CloseableReference<T>>,
       imageRequest: ImageRequest,
@@ -1440,6 +1500,19 @@ class ImagePipelineImpl(
     @JvmStatic
     fun setSkipEmptyRequestListeners(skip: Boolean) {
       skipEmptyRequestListeners = skip
+    }
+
+    @Volatile private var directFetch = false
+
+    /**
+     * Whether [fetchDecodedImage] has a [DirectFetchProducer] sequence serve a fetch itself when no
+     * request listener would observe it: a pipeline whose request listeners are left out
+     * ([setSkipEmptyRequestListeners]) and a request and call with none of their own. Off by
+     * default.
+     */
+    @JvmStatic
+    fun setDirectFetch(direct: Boolean) {
+      directFetch = direct
     }
 
     /** What [submitPrefetchRequest] returns for a prefetch without a result: never read. */
