@@ -40,7 +40,7 @@
     <!-- Distinct Uris-->
     <string translatable="false" name="title_distinct_uri_data_source">Distinct Uris (no Content Providers)</string>
     <string translatable="false" name="checked_distinct_uri_data_source_summary">Recycled Uri have different address</string>
-    <string translatable="false" name="unchecked_distinct_uri_data_source_summary">Uri are the same for repeating images</string>
+    <string translatable="false" name="unchecked_distinct_uri_data_source_summary">Uris are the same for repeating images</string>
 
     <!-- Controller Preferences-->
     <string translatable="false" name="title_controller_group">Controller configuration</string>
