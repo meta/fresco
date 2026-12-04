@@ -97,6 +97,7 @@ public class InstrumentedVitoView extends ImageView implements Instrumented {
     VitoView.show(uri, mImageOptions, callerContext, mListener, this);
   }
 
+  @Override
   public void setImageURI(Uri uri) {
     setImageURI(uri, null);
   }
