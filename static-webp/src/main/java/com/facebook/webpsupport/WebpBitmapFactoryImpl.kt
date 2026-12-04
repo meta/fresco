@@ -23,7 +23,6 @@ import java.io.FileDescriptor
 import java.io.FileInputStream
 import java.io.IOException
 import java.io.InputStream
-import kotlin.concurrent.Volatile
 
 @DoNotStrip
 class WebpBitmapFactoryImpl : WebpBitmapFactory {
@@ -62,16 +61,6 @@ class WebpBitmapFactoryImpl : WebpBitmapFactory {
     private const val HEADER_SIZE = 20
 
     private const val IN_TEMP_BUFFER_SIZE = 8 * 1_024
-
-    // Pulled by native code via JNI to check if sandboxed WebP decode is enabled.
-    // Set from Java (LibwebpSandboxInit) — no native setter needed.
-    @DoNotStrip @Volatile private var sWebPSandboxEnabled = false
-
-    @JvmStatic
-    @DoNotStrip
-    fun setWebPSandboxEnabled(enabled: Boolean) {
-      sWebPSandboxEnabled = enabled
-    }
 
     private var webpErrorLogger: WebpErrorLogger? = null
 
