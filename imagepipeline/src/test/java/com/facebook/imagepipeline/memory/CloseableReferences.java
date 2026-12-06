@@ -7,13 +7,13 @@
 
 package com.facebook.imagepipeline.memory;
 
-import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.ArgumentMatchers.argThat;
 
 import com.facebook.common.references.CloseableReference;
 import com.facebook.common.references.SharedReference;
 import com.facebook.infer.annotation.Nullsafe;
 import java.io.Closeable;
-import org.mockito.*;
+import org.mockito.ArgumentMatcher;
 
 /** Utilities for testing {@link CloseableReference}. */
 @Nullsafe(Nullsafe.Mode.LOCAL)
