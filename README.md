@@ -34,11 +34,9 @@ If you are building with Gradle, simply add the following line to the `dependenc
 implementation 'com.facebook.fresco:fresco:3.9.0'
 ```
 
-For full details, visit the documentation on our web site, available in English and Chinese:
+For full details, visit the documentation on our web site:
 
 <a href="http://frescolib.org/docs/index.html"><img src="http://frescolib.org/static/GetStarted-en.png" width="150" height="42"/></a>
-
-<a href="http://fresco-cn.org/docs/index.html"><img src="http://frescolib.org/static/GetStarted-zh.png" width="104" height="42"/></a>
 
 ## Join the Fresco community
 
