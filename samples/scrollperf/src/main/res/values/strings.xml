@@ -36,7 +36,7 @@
     <!-- Infinite SimpleAdapters-->
     <string translatable="false" name="title_infinite_data_source">Infinite Data Source</string>
     <string translatable="false" name="checked_infinite_data_source_summary">Data Source provides infinite Uris</string>
-    <string translatable="false" name="unchecked_infinite_data_source_summary">Data Source provides a finite number or Uris</string>
+    <string translatable="false" name="unchecked_infinite_data_source_summary">Data Source provides a finite number of Uris</string>
     <!-- Distinct Uris-->
     <string translatable="false" name="title_distinct_uri_data_source">Distinct Uris (no Content Providers)</string>
     <string translatable="false" name="checked_distinct_uri_data_source_summary">Recycled Uri have different address</string>

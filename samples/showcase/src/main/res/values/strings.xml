@@ -93,7 +93,7 @@
   <string name="format_gif_label_large">Large (1024x1024 px)</string>
 
   <string name="format_webp_static_help">The above image displays a lossy WebP image.</string>
-  <string name="format_webp_translucent_help">The above image displays a loss-less WebP image with semi-transparent areas.</string>
+  <string name="format_webp_translucent_help">The above image displays a lossless WebP image with semi-transparent areas.</string>
   <string name="format_webp_animated_help">The above image displays an animated WebP image</string>
 
   <string name="format_pjpeg_help" description="Help text on the progressive JPEG example screen, explaining that the spinner picks the image and the switch turns progressive decoding on or off">Select a progressive JPEG from the spinner and enable or disable progressive JPEG support with the switch.</string>
