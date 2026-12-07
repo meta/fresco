@@ -7,10 +7,32 @@
 
 package com.facebook.datasource;
 
-import static com.facebook.datasource.DataSourceTestUtils.*;
+import static com.facebook.datasource.DataSourceTestUtils.CLOSED;
+import static com.facebook.datasource.DataSourceTestUtils.FAILED;
+import static com.facebook.datasource.DataSourceTestUtils.FINISHED;
+import static com.facebook.datasource.DataSourceTestUtils.INTERMEDIATE;
+import static com.facebook.datasource.DataSourceTestUtils.LAST;
+import static com.facebook.datasource.DataSourceTestUtils.NOT_CLOSED;
+import static com.facebook.datasource.DataSourceTestUtils.NOT_FAILED;
+import static com.facebook.datasource.DataSourceTestUtils.NOT_FINISHED;
+import static com.facebook.datasource.DataSourceTestUtils.NO_INTERACTIONS;
+import static com.facebook.datasource.DataSourceTestUtils.ON_CANCELLATION;
+import static com.facebook.datasource.DataSourceTestUtils.ON_FAILURE;
+import static com.facebook.datasource.DataSourceTestUtils.ON_NEW_RESULT;
+import static com.facebook.datasource.DataSourceTestUtils.WITHOUT_RESULT;
+import static com.facebook.datasource.DataSourceTestUtils.WITH_RESULT;
+import static com.facebook.datasource.DataSourceTestUtils.verifyState;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.Mockito.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.reset;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
+import static org.mockito.Mockito.when;
 
 import java.util.ArrayList;
 import java.util.List;

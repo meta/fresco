@@ -7,9 +7,22 @@
 
 package com.facebook.datasource;
 
-import static com.facebook.datasource.DataSourceTestUtils.*;
-import static org.mockito.Mockito.*;
+import static com.facebook.datasource.DataSourceTestUtils.CLOSED;
+import static com.facebook.datasource.DataSourceTestUtils.FAILED;
+import static com.facebook.datasource.DataSourceTestUtils.FINISHED;
+import static com.facebook.datasource.DataSourceTestUtils.NOT_CLOSED;
+import static com.facebook.datasource.DataSourceTestUtils.NOT_FAILED;
+import static com.facebook.datasource.DataSourceTestUtils.NOT_FINISHED;
+import static com.facebook.datasource.DataSourceTestUtils.NO_INTERACTIONS;
+import static com.facebook.datasource.DataSourceTestUtils.ON_CANCELLATION;
+import static com.facebook.datasource.DataSourceTestUtils.ON_FAILURE;
+import static com.facebook.datasource.DataSourceTestUtils.ON_NEW_RESULT;
+import static com.facebook.datasource.DataSourceTestUtils.WITHOUT_RESULT;
+import static com.facebook.datasource.DataSourceTestUtils.WITH_RESULT;
+import static com.facebook.datasource.DataSourceTestUtils.setState;
+import static org.mockito.Mockito.mock;
 
+import com.facebook.datasource.DataSourceTestUtils.AbstractDataSourceSupplier;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;

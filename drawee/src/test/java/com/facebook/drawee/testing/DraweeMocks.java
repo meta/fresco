@@ -7,7 +7,11 @@
 
 package com.facebook.drawee.testing;
 
-import static org.mockito.Mockito.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import android.graphics.drawable.Drawable;
 import com.facebook.common.internal.Supplier;

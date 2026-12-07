@@ -8,7 +8,8 @@
 package com.facebook.drawee.view;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.Mockito.*;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.verify;
 
 import android.app.Activity;
 import android.graphics.drawable.Drawable;
