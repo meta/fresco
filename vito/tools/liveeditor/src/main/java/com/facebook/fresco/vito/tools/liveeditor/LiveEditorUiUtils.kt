@@ -95,7 +95,7 @@ class LiveEditorUiUtils(
               if (title != null) {
                 addView(
                     TextView(context).apply {
-                      text = title
+                      setText(title)
                       textSize = 18f
                       setTypeface(typeface, android.graphics.Typeface.BOLD)
                       setTextColor(dialogTextColor(context))
@@ -119,8 +119,7 @@ class LiveEditorUiUtils(
         if (info.isEmpty()) {
           addView(
               TextView(context).apply {
-                @SuppressLint("SetTextI18n")
-                text = "No image options available"
+                @SuppressLint("SetTextI18n") setText("No image options available")
                 setTextColor(dialogTextColor(context))
               },
           )
@@ -187,8 +186,7 @@ class LiveEditorUiUtils(
     val label = originLabel(origin)
 
     return TextView(context).apply {
-      @SuppressLint("SetTextI18n")
-      text = "$emoji $label ${ImageSourceUiUtil.COPY_GLYPH}"
+      @SuppressLint("SetTextI18n") setText("$emoji $label ${ImageSourceUiUtil.COPY_GLYPH}")
       textSize = 16f
       setTypeface(typeface, Typeface.BOLD)
       setTextColor(dialogTextColor(context))
@@ -219,7 +217,7 @@ class LiveEditorUiUtils(
         if (info.isEmpty()) {
           addView(
               TextView(context).apply {
-                text = "Source is Empty"
+                setText("Source is Empty")
                 setTextColor(dialogTextColor(context))
               },
           )

@@ -66,7 +66,8 @@ class ImageSourceUiUtil(private val context: Context) {
     val layout = createView()
     var dialog: AlertDialog? =
         dialogBuilder
-            .setAdapter(ArrayAdapter(context, android.R.layout.simple_list_item_1, items), null)
+            .setAdapter(ArrayAdapter(context, android.R.layout.simple_list_item_1, items)) { _, _ ->
+            }
             .create()
     dialog?.setView(layout)
     dialog?.setOnDismissListener {
@@ -99,7 +100,7 @@ class ImageSourceUiUtil(private val context: Context) {
         LayoutInflater.from(context).inflate(android.R.layout.simple_list_item_1, parent, false)
             as TextView
     return textView.apply {
-      text = spannable
+      setText(spannable)
       setTextColor(LiveEditorUiUtils.dialogTextColor(context))
       setOnClickListener { copyToClipboard(context, info.first, info.second) }
     }

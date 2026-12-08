@@ -13,11 +13,15 @@ class DecodeException : RuntimeException {
 
   val encodedImage: EncodedImage
 
-  constructor(message: String?, encodedImage: EncodedImage) : super(message) {
+  constructor(message: String?, encodedImage: EncodedImage) : super(message.orEmpty()) {
     this.encodedImage = encodedImage
   }
 
-  constructor(message: String?, t: Throwable?, encodedImage: EncodedImage) : super(message, t) {
+  constructor(
+      message: String?,
+      t: Throwable?,
+      encodedImage: EncodedImage,
+  ) : super(message.orEmpty(), t) {
     this.encodedImage = encodedImage
   }
 }
