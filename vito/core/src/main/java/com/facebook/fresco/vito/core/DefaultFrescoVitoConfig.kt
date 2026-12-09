@@ -132,6 +132,8 @@ constructor(override val prefetchConfig: PrefetchConfig = DefaultPrefetchConfig(
 
   override fun enablePrefetchTelemetry(): Boolean = false
 
+  override fun imageRequestStabilizer(): VitoImageRequestStabilizer? = null
+
   open class DefaultPrefetchConfig() : PrefetchConfig {
     override fun prefetchInOnPrepare(): Boolean = true
 

@@ -33,6 +33,13 @@ interface FrescoDrawableInterface : VisibilityAware {
 
   val isFetchSubmitted: Boolean
 
+  /**
+   * Whether the current fetch failed or finished without an image. Drawables that can fail must
+   * override it, or [FrescoVitoConfig.imageRequestStabilizer] may keep a failed load.
+   */
+  val hasFailedFetch: Boolean
+    get() = false
+
   fun setFetchSubmitted(fetchSubmitted: Boolean)
 
   var imageRequest: VitoImageRequest?

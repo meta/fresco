@@ -56,6 +56,42 @@ class KFrescoVitoDrawable(
   var viewportDimensions: Rect? = null
   var dataSource: DataSource<out Any>? by DataSourceCleanupDelegate()
 
+  private var errorShown = false
+
+  /**
+   * Whether the current request can no longer produce an image: the error image was shown
+   * (including a failed bitmap preparation after a successful fetch), or its data source failed,
+   * finished without a result, or was closed before finishing.
+   */
+  override val hasFailedFetch: Boolean
+    get() =
+        errorShown ||
+            dataSource?.let {
+              it.hasFailed() ||
+                  (it.isFinished && !it.hasResult()) ||
+                  (it.isClosed && !it.isFinished)
+            } == true
+
+  /** Records that the error image was shown for the current request. */
+  fun markErrorShown() {
+    errorShown = true
+  }
+
+  /**
+   * Re-runs the fetch for the newest request kept over the current one (see
+   * [com.facebook.fresco.vito.core.FrescoVitoConfig.imageRequestStabilizer]), if the current load
+   * fails. Cleared when the drawable is reset or a release is scheduled; a rebind that keeps the
+   * request again cancels the release and records a new one.
+   */
+  var retryWithKeptRequest: (() -> Unit)? = null
+
+  /** Runs and clears [retryWithKeptRequest]; called after the current load's final failure. */
+  fun retryWithKeptRequestAfterFailure() {
+    val retry = retryWithKeptRequest ?: return
+    retryWithKeptRequest = null
+    retry()
+  }
+
   @Synchronized
   fun setDataSource(imageId: Long, dataSource: DataSource<CloseableReference<CloseableImage>>?) {
     if (imageId != _imageId) {
@@ -149,6 +185,8 @@ class KFrescoVitoDrawable(
     imageRequest?.let { listenerManager.onRelease(imageId, it, obtainExtras()) }
     imagePerfListener.onImageRelease(this)
     ImageReleaseScheduler.cancelAllReleasing(this)
+    errorShown = false
+    retryWithKeptRequest = null
     _imageId = 0
     closeable = null
     dataSource = null

@@ -49,4 +49,15 @@ interface FrescoController2 {
   fun releaseNextFrame(drawable: FrescoDrawableInterface)
 
   fun releaseImmediately(drawable: FrescoDrawableInterface)
+
+  /**
+   * Whether [fetch] of [imageRequest], which is not equal to the request [drawable] already has,
+   * would keep the current request (see [FrescoVitoConfig.imageRequestStabilizer]). `VitoView` asks
+   * this before releasing a drawable for a new request, so it skips the release exactly when the
+   * controller keeps. Decorators must forward it.
+   */
+  fun keepsCurrentRequest(
+      drawable: FrescoDrawableInterface,
+      imageRequest: VitoImageRequest,
+  ): Boolean = false
 }

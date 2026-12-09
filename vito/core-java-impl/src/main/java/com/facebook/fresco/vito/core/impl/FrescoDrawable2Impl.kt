@@ -55,6 +55,42 @@ class FrescoDrawable2Impl(
 
   override var extras: Any? = null
   private var dataSource: DataSource<CloseableReference<CloseableImage>>? = null
+
+  private var errorShown = false
+
+  /**
+   * Whether the current request can no longer produce an image: the error image was shown, or its
+   * data source failed, finished without a result, or was closed before finishing.
+   */
+  override val hasFailedFetch: Boolean
+    get() =
+        errorShown ||
+            dataSource?.let {
+              it.hasFailed() ||
+                  (it.isFinished && !it.hasResult()) ||
+                  (it.isClosed && !it.isFinished)
+            } == true
+
+  /** Records that the error image was shown for the current request. */
+  fun markErrorShown() {
+    errorShown = true
+  }
+
+  /**
+   * Re-runs the fetch for the newest request kept over the current one (see
+   * [com.facebook.fresco.vito.core.FrescoVitoConfig.imageRequestStabilizer]), if the current load
+   * fails. Cleared when the drawable is reset or a release is scheduled; a rebind that keeps the
+   * request again cancels the release and records a new one.
+   */
+  var retryWithKeptRequest: (() -> Unit)? = null
+
+  /** Runs and clears [retryWithKeptRequest]; called after the current load's final failure. */
+  fun retryWithKeptRequestAfterFailure() {
+    val retry = retryWithKeptRequest ?: return
+    retryWithKeptRequest = null
+    retry()
+  }
+
   private var fetchSubmitted = false
   override var refetchRunnable: Runnable? = null
   val internalListener: CombinedImageListener = CombinedImageListenerImpl()
@@ -210,6 +246,8 @@ class FrescoDrawable2Impl(
     dataSource?.close()
     dataSource = null
     fetchSubmitted = false
+    errorShown = false
+    retryWithKeptRequest = null
     imageRequest = null
     imageOrigin = ImageOrigin.UNKNOWN
     extras = null
@@ -226,6 +264,8 @@ class FrescoDrawable2Impl(
   }
 
   fun scheduleReleaseDelayed(releaseDelayMs: Long) {
+    // A drawable on its way out must not refetch: the retry would cancel this release.
+    retryWithKeptRequest = null
     if (delayedReleasePending) {
       return
     }
@@ -241,6 +281,7 @@ class FrescoDrawable2Impl(
   }
 
   fun scheduleReleaseNextFrame() {
+    retryWithKeptRequest = null
     cancelReleaseDelayed()
     deferredReleaser.scheduleDeferredRelease(this)
     if (!useNewReleaseCallbacks) {

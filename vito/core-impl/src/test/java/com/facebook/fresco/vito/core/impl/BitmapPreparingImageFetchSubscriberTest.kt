@@ -328,6 +328,52 @@ class BitmapPreparingImageFetchSubscriberTest {
   }
 
   @Test
+  fun failedPreparationOfASuccessfulResult_marksTheFetchFailed() {
+    subscribe()
+    val image = bitmapImage()
+    source.emit(image, true)
+    ui.runNext()
+    failMapping = true
+    worker.runNext()
+    ui.runNext()
+    source.close()
+
+    assertThat(failureCalls).isEqualTo(1)
+    // The data source succeeded, but the drawable can't show the image: a new request must reload.
+    assertThat(drawable.hasFailedFetch).isTrue()
+    drawable.reset()
+    assertThat(drawable.hasFailedFetch).isFalse()
+  }
+
+  @Test
+  fun failedPreparationOfASuccessfulResult_runsTheKeptRequestRetryOnce() {
+    var retries = 0
+    subscribe()
+    drawable.retryWithKeptRequest = { retries++ }
+    source.emit(bitmapImage(), true)
+    ui.runNext()
+    failMapping = true
+    worker.runNext()
+    ui.runNext()
+    source.close()
+
+    assertThat(retries).isEqualTo(1)
+    assertThat(drawable.retryWithKeptRequest == null).isTrue()
+  }
+
+  @Test
+  fun rejectedPreparation_marksTheFetchFailed() {
+    subscribe()
+    source.emit(bitmapImage(), true)
+    worker.reject = true
+    ui.runNext()
+
+    assertThat(failureCalls).isEqualTo(1)
+    assertThat(drawable.hasFailedFetch).isTrue()
+    source.close()
+  }
+
+  @Test
   fun rejectedPreparationNotifiesFailureOnUiAndClosesReference() {
     subscribe()
     val image = bitmapImage()

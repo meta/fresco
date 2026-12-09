@@ -46,6 +46,8 @@ object ImageReleaseScheduler {
   }
 
   fun releaseDelayed(drawable: KFrescoVitoDrawable, releaseDelayMs: Long) {
+    // A drawable on its way out must not refetch: the retry would cancel this release.
+    drawable.retryWithKeptRequest = null
     if (!enableReleaseDelayed || drawable.releaseState.delayedReleasePending) {
       return
     }
@@ -57,6 +59,7 @@ object ImageReleaseScheduler {
   }
 
   fun releaseNextFrame(drawable: KFrescoVitoDrawable) {
+    drawable.retryWithKeptRequest = null
     if (!enableReleaseNextFrame) {
       return
     }

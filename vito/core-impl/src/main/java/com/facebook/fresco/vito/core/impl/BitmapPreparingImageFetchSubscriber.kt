@@ -209,6 +209,7 @@ class BitmapPreparingImageFetchSubscriber(
     assertOnUiThread()
     val sequence = ++resultSequence
     drawable.actualImageLayer.setError(request.resources, request.imageOptions)
+    drawable.markErrorShown()
     if (!isCurrent(sequence)) {
       return
     }
@@ -236,6 +237,9 @@ class BitmapPreparingImageFetchSubscriber(
     if (isCurrent(sequence)) {
       drawable.imagePerfListener.onImageError(drawable)
       invalidate(drawable)
+    }
+    if (isFinalResult && isCurrent(sequence)) {
+      drawable.retryWithKeptRequestAfterFailure()
     }
   }
 

@@ -39,6 +39,7 @@ import com.facebook.fresco.vito.core.VitoImagePipeline
 import com.facebook.fresco.vito.core.VitoImageRequest
 import com.facebook.fresco.vito.core.VitoImageRequestListener
 import com.facebook.fresco.vito.core.impl.debug.DebugOverlayFactory2
+import com.facebook.fresco.vito.core.keepsCurrentRequest
 import com.facebook.fresco.vito.listener.ImageListener
 import com.facebook.fresco.vito.source.BitmapImageSource
 import com.facebook.fresco.vito.source.ColorImageSource
@@ -122,7 +123,24 @@ open class FrescoController2Impl(
     val retriggerListeners = drawable.retriggerListenersIfImageAlreadySet
 
     // Check if we already fetched the image
-    if (!forceReload && isAlreadyLoadingImage(drawable, imageRequest)) {
+    if (
+        !forceReload &&
+            isAlreadyLoadingImage(drawable, imageRequest) {
+              drawable.retryWithKeptRequest = {
+                fetch(
+                    drawable,
+                    imageRequest,
+                    callerContext,
+                    contextChain,
+                    listener,
+                    perfDataListener,
+                    onFadeListener,
+                    viewportDimensions,
+                    vitoImageRequestListener,
+                )
+              }
+            }
+    ) {
       drawable.cancelReleaseNextFrame()
       drawable.cancelReleaseDelayed()
       if (retriggerListeners) {
@@ -466,6 +484,7 @@ open class FrescoController2Impl(
         hierarcher.buildErrorDrawable(imageRequest.resources, imageRequest.imageOptions)
     drawable.setProgress(1f)
     drawable.setImageDrawable(errorDrawable)
+    drawable.markErrorShown()
     if (!drawable.isDefaultLayerIsOn) {
       if (imageRequest.imageOptions.fadeDurationMs <= 0) {
         drawable.showImageImmediately()
@@ -494,6 +513,9 @@ open class FrescoController2Impl(
     }
     drawable.imagePerfListener.onImageError(drawable)
     debugOverlayFactory.update(drawable, extras)
+    if (notifyFinalResult(dataSource)) {
+      drawable.retryWithKeptRequestAfterFailure()
+    }
   }
 
   override fun onProgressUpdate(
@@ -519,19 +541,38 @@ open class FrescoController2Impl(
     drawable.imagePerfListener.onImageRelease(drawable)
   }
 
-  private fun isAlreadyLoadingImage(
+  /** Calls [onKept] when the request is unequal but [keepsCurrentRequest] keeps the current one. */
+  private inline fun isAlreadyLoadingImage(
       drawable: FrescoDrawable2Impl,
       imageRequest: VitoImageRequest,
+      onKept: () -> Unit,
   ): Boolean {
     if (drawable.drawableDataSubscriber !== this || !drawable.isFetchSubmitted) {
       return false
     }
-    return if (config.useSmartPropertyDiffing()) {
-      imageRequest.equalsIfHasImage(drawable.imageRequest, drawable.hasImage())
-    } else {
-      imageRequest == drawable.imageRequest
+    val equal =
+        if (config.useSmartPropertyDiffing()) {
+          imageRequest.equalsIfHasImage(drawable.imageRequest, drawable.hasImage())
+        } else {
+          imageRequest == drawable.imageRequest
+        }
+    if (equal) {
+      return true
     }
+    if (keepsCurrentRequest(drawable, imageRequest)) {
+      onKept()
+      return true
+    }
+    return false
   }
+
+  override fun keepsCurrentRequest(
+      drawable: FrescoDrawableInterface,
+      imageRequest: VitoImageRequest,
+  ): Boolean =
+      drawable is FrescoDrawable2Impl &&
+          drawable.drawableDataSubscriber === this &&
+          config.keepsCurrentRequest(drawable, imageRequest)
 
   private fun setActualDrawable(
       drawable: FrescoDrawable2Impl,

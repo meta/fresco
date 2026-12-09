@@ -210,4 +210,10 @@ interface FrescoVitoConfig {
    * populated the cache, and annotates them onto the image load event.
    */
   fun enablePrefetchTelemetry(): Boolean = false
+
+  /**
+   * Treats an unequal request as the image a drawable already loads when it returns true (see
+   * [VitoImageRequestStabilizer]). Null, the default, keeps the equality check alone.
+   */
+  fun imageRequestStabilizer(): VitoImageRequestStabilizer? = null
 }

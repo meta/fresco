@@ -92,6 +92,7 @@ class ImageFetchSubscriber(
     }
     val request = drawable.imageRequest ?: return
     drawable.actualImageLayer.setError(request.resources, request.imageOptions)
+    drawable.markErrorShown()
     drawable.onFadeListener?.onShownImmediately()
     if (dataSource.isFinished) {
       drawable.hideProgressLayer()
@@ -115,6 +116,9 @@ class ImageFetchSubscriber(
     }
     drawable.imagePerfListener.onImageError(drawable)
     invalidate(drawable)
+    if (notifyFinalResult(dataSource)) {
+      drawable.retryWithKeptRequestAfterFailure()
+    }
   }
 
   override fun onCancellation(dataSource: DataSource<CloseableReference<CloseableImage>>) = Unit

@@ -478,7 +478,7 @@ class VitoViewImpl2Test {
   }
 
   /** Concrete test double that implements both Drawable and FrescoDrawableInterface */
-  class TestFrescoDrawableImpl : Drawable(), FrescoDrawableInterface {
+  open class TestFrescoDrawableImpl : Drawable(), FrescoDrawableInterface {
     override val imageId: Long = 0
     override var callerContext: Any? = null
     override val imagePerfListener: VitoImagePerfListener = mock()

@@ -124,10 +124,7 @@ object VitoViewImpl2 {
   ) {
     val frescoDrawable = ensureDrawableSet(target, uiFramework)
     // The Drawable might be re-purposed before being cleaned up, so we release if necessary.
-    val oldImageRequest = frescoDrawable.imageRequest
-    if (oldImageRequest != null && oldImageRequest != imageRequest) {
-      FrescoVitoProvider.getController().releaseImmediately(frescoDrawable)
-    }
+    releaseUnlessKept(frescoDrawable, imageRequest)
     frescoDrawable.refetchRunnable =
         if (useWeakReferenceForRefetchTarget.get()) {
           // Capture the target via WeakReference so a queued delayed-release Message that pins
@@ -137,6 +134,7 @@ object VitoViewImpl2 {
           val targetWeakRef = WeakReference(target)
           Runnable {
             val t = targetWeakRef.get() ?: return@Runnable
+            releaseUnlessKept(frescoDrawable, imageRequest)
             FrescoVitoProvider.getController()
                 .fetch(
                     drawable = frescoDrawable,
@@ -151,6 +149,7 @@ object VitoViewImpl2 {
           }
         } else {
           Runnable {
+            releaseUnlessKept(frescoDrawable, imageRequest)
             FrescoVitoProvider.getController()
                 .fetch(
                     drawable = frescoDrawable,
@@ -184,6 +183,23 @@ object VitoViewImpl2 {
     if (useOnLayoutChange.get()) {
       target.removeOnLayoutChangeListener(onLayoutChangeListener)
       target.addOnLayoutChangeListener(onLayoutChangeListener)
+    }
+  }
+
+  /**
+   * Releases [drawable] when it holds a request other than [imageRequest] that the controller won't
+   * keep. Called in [show] and again right before the (possibly deferred) fetch, so a request kept
+   * at [show] but no longer keepable at fetch time (for example its load failed in between) is
+   * released first, as it would have been without a stabilizer.
+   */
+  private fun releaseUnlessKept(drawable: FrescoDrawableInterface, imageRequest: VitoImageRequest) {
+    val current = drawable.imageRequest
+    if (
+        current != null &&
+            current != imageRequest &&
+            !FrescoVitoProvider.getController().keepsCurrentRequest(drawable, imageRequest)
+    ) {
+      FrescoVitoProvider.getController().releaseImmediately(drawable)
     }
   }
 

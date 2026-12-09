@@ -31,6 +31,7 @@ import com.facebook.fresco.vito.core.VitoImagePerfListener
 import com.facebook.fresco.vito.core.VitoImagePipeline
 import com.facebook.fresco.vito.core.VitoImageRequest
 import com.facebook.fresco.vito.core.VitoImageRequestListener
+import com.facebook.fresco.vito.core.keepsCurrentRequest
 import com.facebook.fresco.vito.listener.ImageListener
 import com.facebook.fresco.vito.options.ImageOptions
 import com.facebook.fresco.vito.options.ImageOptionsDrawableFactory
@@ -154,7 +155,24 @@ class KFrescoController(
       val retriggerListeners = drawable.retriggerListenersIfImageAlreadySet
 
       // Check if we already fetched that image
-      if (!forceReload && isAlreadyLoadingImage(imageRequest, drawable)) {
+      if (
+          !forceReload &&
+              isAlreadyLoadingImage(imageRequest, drawable) {
+                drawable.retryWithKeptRequest = {
+                  fetch(
+                      drawable,
+                      imageRequest,
+                      callerContext,
+                      contextChain,
+                      listener,
+                      perfDataListener,
+                      onFadeListener,
+                      viewportDimensions,
+                      vitoImageRequestListener,
+                  )
+                }
+              }
+      ) {
         ImageReleaseScheduler.cancelAllReleasing(drawable)
         if (retriggerListeners && drawable.hasImage()) {
           val closeableImage =
@@ -425,17 +443,33 @@ class KFrescoController(
     }
   }
 
-  private fun isAlreadyLoadingImage(
+  /** Calls [onKept] when the request is unequal but [keepsCurrentRequest] keeps the current one. */
+  private inline fun isAlreadyLoadingImage(
       imageRequest: VitoImageRequest,
       drawable: KFrescoVitoDrawable,
+      onKept: () -> Unit,
   ): Boolean =
       traceSection("KFrescoController#isAlreadyLoadingImage") {
-        if (config.useSmartPropertyDiffing()) {
-          imageRequest.equalsIfHasImage(drawable.imageRequest, drawable.hasImage())
-        } else {
-          imageRequest == drawable.imageRequest
+        val equal =
+            if (config.useSmartPropertyDiffing()) {
+              imageRequest.equalsIfHasImage(drawable.imageRequest, drawable.hasImage())
+            } else {
+              imageRequest == drawable.imageRequest
+            }
+        when {
+          equal -> true
+          keepsCurrentRequest(drawable, imageRequest) -> {
+            onKept()
+            true
+          }
+          else -> false
         }
       }
+
+  override fun keepsCurrentRequest(
+      drawable: FrescoDrawableInterface,
+      imageRequest: VitoImageRequest,
+  ): Boolean = drawable is KFrescoVitoDrawable && config.keepsCurrentRequest(drawable, imageRequest)
 
   private fun createDrawableModel(drawable: Drawable, options: ImageOptions): ImageDataModel =
       if (drawable is Animatable) {
