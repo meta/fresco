@@ -9,6 +9,7 @@ package com.facebook.fresco.animation.bitmap.preparation.ondemandanimation
 
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.Looper
 import com.facebook.fresco.animation.bitmap.preparation.ondemandanimation.FrameResult.FrameType
 import java.util.Date
 import java.util.concurrent.ConcurrentHashMap
@@ -33,7 +34,7 @@ object AnimationCoordinator {
   private val handler: Handler by lazy {
     val handlerThread = HandlerThread("FrescoAnimationWorker")
     handlerThread.start()
-    Handler(handlerThread.looper)
+    Handler(handlerThread.looper ?: Looper.getMainLooper())
   }
 
   private val calculatePerformance: Runnable = Runnable {

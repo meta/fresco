@@ -185,6 +185,9 @@ class ImageFormatChecker private constructor() {
      */
     @JvmStatic
     fun getImageFormat(filename: String?): ImageFormat {
+      if (filename == null) {
+        return ImageFormat.Companion.UNKNOWN
+      }
       var fileInputStream: FileInputStream? = null
       return try {
         fileInputStream = FileInputStream(filename)
