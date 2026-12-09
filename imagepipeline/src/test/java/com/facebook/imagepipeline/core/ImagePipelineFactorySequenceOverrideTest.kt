@@ -306,7 +306,8 @@ class ImagePipelineFactorySequenceOverrideTest {
         ReflectionHelpers.callInstanceMethod<ImagePipeline>(factory, "createImagePipeline"),
     )
 
-    assertThat(pipeline.producerSequenceFactory).isSameAs(replacement)
+    assertThat(ReflectionHelpers.getField<Any>(pipeline, "producerSequenceFactory"))
+        .isSameAs(replacement)
   }
 
   @Test
@@ -324,6 +325,7 @@ class ImagePipelineFactorySequenceOverrideTest {
     )
 
     assertThat(pipeline).isInstanceOf(ImagePipelineImpl::class.java)
-    assertThat(pipeline.producerSequenceFactory).isInstanceOf(ProducerSequenceFactory::class.java)
+    assertThat(ReflectionHelpers.getField<Any>(pipeline, "producerSequenceFactory"))
+        .isInstanceOf(ProducerSequenceFactory::class.java)
   }
 }

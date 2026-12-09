@@ -34,8 +34,6 @@ import com.facebook.imagepipeline.request.ImageRequest.RequestLevel
  * [CloseableReference]s obtained from its results. Close both when no longer needed.
  */
 interface ImagePipeline {
-  val producerSequenceFactory: ProducerSequenceFactoryInterface
-
   val bitmapMemoryCache: MemoryCache<CacheKey, CloseableImage>
 
   val cacheKeyFactory: CacheKeyFactory

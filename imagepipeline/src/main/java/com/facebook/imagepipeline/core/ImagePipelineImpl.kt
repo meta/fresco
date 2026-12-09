@@ -53,7 +53,7 @@ import javax.annotation.concurrent.ThreadSafe
 /** The entry point for the image pipeline. */
 @ThreadSafe
 class ImagePipelineImpl(
-    override val producerSequenceFactory: ProducerSequenceFactoryInterface,
+    private val producerSequenceFactory: ProducerSequenceFactoryInterface,
     requestListeners: Set<RequestListener?>,
     requestListener2s: Set<RequestListener2?>,
     private val isPrefetchEnabledSupplier: Supplier<Boolean>,
