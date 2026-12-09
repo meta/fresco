@@ -13,7 +13,7 @@ timezone: America/Los_Angeles
 ghrepo: "facebook/fresco"
 logo: /static/logo.png
 
-current_version: 3.9.0
+current_version: 3.10.0
 
 support_library_version: 24.2.1
 
