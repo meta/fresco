@@ -13,6 +13,7 @@ import android.graphics.drawable.Drawable;
 import android.net.Uri;
 import android.util.AttributeSet;
 import android.widget.ImageView;
+import androidx.annotation.AttrRes;
 import com.facebook.fresco.vito.listener.BaseImageListener;
 import com.facebook.fresco.vito.listener.ImageListener;
 import com.facebook.fresco.vito.options.ImageOptions;
@@ -46,8 +47,8 @@ public class InstrumentedVitoView extends ImageView implements Instrumented {
     init();
   }
 
-  public InstrumentedVitoView(Context context, AttributeSet attrs, int defStyle) {
-    super(context, attrs, defStyle);
+  public InstrumentedVitoView(Context context, AttributeSet attrs, @AttrRes int defStyleAttr) {
+    super(context, attrs, defStyleAttr);
     mImageOptions = ImageOptions.defaults();
     init();
   }

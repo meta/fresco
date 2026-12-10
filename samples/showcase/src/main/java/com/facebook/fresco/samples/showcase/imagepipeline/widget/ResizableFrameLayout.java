@@ -14,6 +14,7 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
+import androidx.annotation.AttrRes;
 import androidx.annotation.RequiresApi;
 import com.facebook.infer.annotation.Nullsafe;
 import javax.annotation.Nullable;
@@ -44,7 +45,7 @@ public class ResizableFrameLayout extends FrameLayout {
     super(context, attrs);
   }
 
-  public ResizableFrameLayout(Context context, AttributeSet attrs, int defStyleAttr) {
+  public ResizableFrameLayout(Context context, AttributeSet attrs, @AttrRes int defStyleAttr) {
     super(context, attrs, defStyleAttr);
   }
 

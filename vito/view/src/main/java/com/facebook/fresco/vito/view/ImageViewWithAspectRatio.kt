@@ -10,13 +10,14 @@ package com.facebook.fresco.vito.view
 import android.content.Context
 import android.util.AttributeSet
 import android.widget.ImageView
+import androidx.annotation.AttrRes
 import com.facebook.drawee.view.AspectRatioMeasure
 
 class ImageViewWithAspectRatio : ImageView {
   constructor(
       context: Context,
       attrSet: AttributeSet?,
-      defStyleAttr: Int,
+      @AttrRes defStyleAttr: Int,
   ) : super(context, attrSet, defStyleAttr)
 
   constructor(context: Context, attrSet: AttributeSet?) : super(context, attrSet)

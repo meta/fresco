@@ -16,6 +16,8 @@ import android.util.AttributeSet;
 import android.view.MotionEvent;
 import android.view.View;
 import android.widget.ImageView;
+import androidx.annotation.AttrRes;
+import androidx.annotation.StyleRes;
 import com.facebook.common.internal.Objects;
 import com.facebook.drawee.interfaces.DraweeController;
 import com.facebook.drawee.interfaces.DraweeHierarchy;
@@ -71,12 +73,13 @@ public class DraweeView<DH extends DraweeHierarchy> extends ImageView {
     init(context);
   }
 
-  public DraweeView(Context context, @Nullable AttributeSet attrs, int defStyle) {
-    super(context, attrs, defStyle);
+  public DraweeView(Context context, @Nullable AttributeSet attrs, @AttrRes int defStyleAttr) {
+    super(context, attrs, defStyleAttr);
     init(context);
   }
 
-  public DraweeView(Context context, AttributeSet attrs, int defStyleAttr, int defStyleRes) {
+  public DraweeView(
+      Context context, AttributeSet attrs, @AttrRes int defStyleAttr, @StyleRes int defStyleRes) {
     super(context, attrs, defStyleAttr, defStyleRes);
     init(context);
   }

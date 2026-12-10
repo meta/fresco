@@ -12,7 +12,9 @@ import android.content.res.TypedArray;
 import android.graphics.drawable.Drawable;
 import android.net.Uri;
 import android.util.AttributeSet;
+import androidx.annotation.AttrRes;
 import androidx.annotation.DrawableRes;
+import androidx.annotation.StyleRes;
 import com.facebook.common.internal.Preconditions;
 import com.facebook.common.internal.Supplier;
 import com.facebook.common.util.UriUtil;
@@ -71,12 +73,13 @@ public class SimpleDraweeView extends GenericDraweeView {
     init(context, attrs);
   }
 
-  public SimpleDraweeView(Context context, AttributeSet attrs, int defStyle) {
-    super(context, attrs, defStyle);
+  public SimpleDraweeView(Context context, AttributeSet attrs, @AttrRes int defStyleAttr) {
+    super(context, attrs, defStyleAttr);
     init(context, attrs);
   }
 
-  public SimpleDraweeView(Context context, AttributeSet attrs, int defStyleAttr, int defStyleRes) {
+  public SimpleDraweeView(
+      Context context, AttributeSet attrs, @AttrRes int defStyleAttr, @StyleRes int defStyleRes) {
     super(context, attrs, defStyleAttr, defStyleRes);
     init(context, attrs);
   }

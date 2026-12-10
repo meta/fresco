@@ -9,6 +9,8 @@ package com.facebook.drawee.view;
 
 import android.content.Context;
 import android.util.AttributeSet;
+import androidx.annotation.AttrRes;
+import androidx.annotation.StyleRes;
 import com.facebook.drawee.generic.GenericDraweeHierarchy;
 import com.facebook.drawee.generic.GenericDraweeHierarchyBuilder;
 import com.facebook.drawee.generic.GenericDraweeHierarchyInflater;
@@ -44,12 +46,14 @@ public class GenericDraweeView extends DraweeView<GenericDraweeHierarchy> {
     inflateHierarchy(context, attrs);
   }
 
-  public GenericDraweeView(Context context, @Nullable AttributeSet attrs, int defStyle) {
-    super(context, attrs, defStyle);
+  public GenericDraweeView(
+      Context context, @Nullable AttributeSet attrs, @AttrRes int defStyleAttr) {
+    super(context, attrs, defStyleAttr);
     inflateHierarchy(context, attrs);
   }
 
-  public GenericDraweeView(Context context, AttributeSet attrs, int defStyleAttr, int defStyleRes) {
+  public GenericDraweeView(
+      Context context, AttributeSet attrs, @AttrRes int defStyleAttr, @StyleRes int defStyleRes) {
     super(context, attrs, defStyleAttr, defStyleRes);
     inflateHierarchy(context, attrs);
   }

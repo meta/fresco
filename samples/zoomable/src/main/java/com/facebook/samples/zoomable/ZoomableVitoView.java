@@ -17,6 +17,7 @@ import android.util.AttributeSet;
 import android.view.GestureDetector;
 import android.view.MotionEvent;
 import android.widget.ImageView;
+import androidx.annotation.AttrRes;
 import androidx.core.view.ScrollingView;
 import com.facebook.common.logging.FLog;
 import com.facebook.fresco.vito.listener.BaseImageListener;
@@ -91,8 +92,8 @@ public class ZoomableVitoView extends ImageView implements ScrollingView {
   }
 
   @SuppressWarnings("this-escape")
-  public ZoomableVitoView(Context context, AttributeSet attrs, int defStyle) {
-    super(context, attrs, defStyle);
+  public ZoomableVitoView(Context context, AttributeSet attrs, @AttrRes int defStyleAttr) {
+    super(context, attrs, defStyleAttr);
     setScaleType(ScaleType.FIT_CENTER);
     init();
   }

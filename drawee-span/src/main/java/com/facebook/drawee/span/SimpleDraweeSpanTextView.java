@@ -10,6 +10,7 @@ package com.facebook.drawee.span;
 import android.content.Context;
 import android.util.AttributeSet;
 import android.widget.TextView;
+import androidx.annotation.AttrRes;
 import com.facebook.infer.annotation.Nullsafe;
 import javax.annotation.Nullable;
 
@@ -38,8 +39,9 @@ public class SimpleDraweeSpanTextView extends TextView {
     super(context, attrs);
   }
 
-  public SimpleDraweeSpanTextView(Context context, @Nullable AttributeSet attrs, int defStyle) {
-    super(context, attrs, defStyle);
+  public SimpleDraweeSpanTextView(
+      Context context, @Nullable AttributeSet attrs, @AttrRes int defStyleAttr) {
+    super(context, attrs, defStyleAttr);
   }
 
   @Override

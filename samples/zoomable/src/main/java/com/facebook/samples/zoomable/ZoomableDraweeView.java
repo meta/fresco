@@ -16,6 +16,7 @@ import android.graphics.drawable.Animatable;
 import android.util.AttributeSet;
 import android.view.GestureDetector;
 import android.view.MotionEvent;
+import androidx.annotation.AttrRes;
 import androidx.core.view.ScrollingView;
 import com.facebook.common.internal.Preconditions;
 import com.facebook.common.logging.FLog;
@@ -108,8 +109,8 @@ public class ZoomableDraweeView extends DraweeView<GenericDraweeHierarchy>
   }
 
   @SuppressWarnings("this-escape")
-  public ZoomableDraweeView(Context context, AttributeSet attrs, int defStyle) {
-    super(context, attrs, defStyle);
+  public ZoomableDraweeView(Context context, AttributeSet attrs, @AttrRes int defStyleAttr) {
+    super(context, attrs, defStyleAttr);
     inflateHierarchy(context, attrs);
     init();
   }

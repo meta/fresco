@@ -12,6 +12,8 @@ import android.content.res.TypedArray;
 import android.util.AttributeSet;
 import android.widget.SeekBar;
 import android.widget.TextView;
+import androidx.annotation.AttrRes;
+import androidx.annotation.StyleRes;
 import androidx.preference.Preference;
 import androidx.preference.PreferenceViewHolder;
 import com.facebook.infer.annotation.Nullsafe;
@@ -38,12 +40,13 @@ public class SizePreferences extends Preference implements SeekBar.OnSeekBarChan
   private int mMaxValue;
 
   @SuppressWarnings("this-escape")
-  public SizePreferences(Context context, AttributeSet attrs, int defStyleAttr, int defStyleRes) {
+  public SizePreferences(
+      Context context, AttributeSet attrs, @AttrRes int defStyleAttr, @StyleRes int defStyleRes) {
     super(context, attrs, defStyleAttr, defStyleRes);
     setLayoutResource(R.layout.size_preference);
   }
 
-  public SizePreferences(Context context, AttributeSet attrs, int defStyleAttr) {
+  public SizePreferences(Context context, AttributeSet attrs, @AttrRes int defStyleAttr) {
     this(context, attrs, defStyleAttr, 0);
   }
 
