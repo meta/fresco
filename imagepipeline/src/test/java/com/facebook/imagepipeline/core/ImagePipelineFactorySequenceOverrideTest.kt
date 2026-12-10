@@ -184,7 +184,7 @@ class ImagePipelineFactorySequenceOverrideTest {
       }
 
   @Test
-  fun directPipelineWithoutHandoffQueueDoesNotPause() {
+  fun directPipelineWithoutHandoffQueueCanPauseAndResume() {
     val pipeline = ImagePipelineImpl(
         typedMock(),
         typedMock(),
@@ -193,9 +193,7 @@ class ImagePipelineFactorySequenceOverrideTest {
     )
 
     pipeline.pause()
-    assertThat(pipeline.isPaused).isFalse()
     pipeline.resume()
-    assertThat(pipeline.isPaused).isFalse()
   }
 
   @Test
@@ -256,8 +254,8 @@ class ImagePipelineFactorySequenceOverrideTest {
   @Test
   fun directPipelineHasNoDiskCacheAndSupportsPauseResume() {
     val cacheKeyFactory: CacheKeyFactory = typedMock()
-    val pipeline =
-        directPipeline(mock(ProducerSequenceFactoryInterface::class.java), cacheKeyFactory)
+    val queue = ThreadHandoffProducerQueueImpl { it.run() }
+    val pipeline = directPipeline(typedMock(), cacheKeyFactory, queue)
     val request = requireNotNull(ImageRequest.fromUri("https://example.com/image"))
     pipeline.evictFromDiskCache(request)
     pipeline.clearDiskCaches()
@@ -267,23 +265,24 @@ class ImagePipelineFactorySequenceOverrideTest {
     assertThat(pipeline.usedDiskCacheSize).isZero()
     assertThat(pipeline.isInDiskCacheSync(request)).isFalse()
     assertThat(pipeline.isInDiskCache(request).result).isFalse()
-    assertThat(pipeline.isPaused).isFalse()
+    assertThat(queue.isQueueing).isFalse()
     pipeline.pause()
-    assertThat(pipeline.isPaused).isTrue()
+    assertThat(queue.isQueueing).isTrue()
     pipeline.resume()
-    assertThat(pipeline.isPaused).isFalse()
+    assertThat(queue.isQueueing).isFalse()
     verifyNoInteractions(cacheKeyFactory)
   }
 
   private fun directPipeline(
       replacement: ProducerSequenceFactoryInterface,
       cacheKeyFactory: CacheKeyFactory = DefaultCacheKeyFactory.getInstance(),
+      queue: ThreadHandoffProducerQueueImpl = ThreadHandoffProducerQueueImpl { it.run() },
   ): ImagePipeline = ImagePipelineImpl(
       replacement,
       typedMock(),
       typedMock(),
       cacheKeyFactory,
-      ThreadHandoffProducerQueueImpl { it.run() },
+      queue,
   )
 
   @Test

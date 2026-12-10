@@ -1469,9 +1469,6 @@ class ImagePipelineImpl(
     threadHandoffProducerQueue?.stopQueuing()
   }
 
-  override val isPaused: Boolean
-    get() = threadHandoffProducerQueue?.isQueueing ?: false
-
   init {
     this.bitmapMemoryCache = bitmapMemoryCache
     this.encodedMemoryCache = encodedMemoryCache

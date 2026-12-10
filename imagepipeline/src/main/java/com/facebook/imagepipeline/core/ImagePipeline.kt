@@ -44,8 +44,6 @@ interface ImagePipeline {
 
   val usedDiskCacheSize: Long
 
-  val isPaused: Boolean
-
   fun generateUniqueFutureId(): String
 
   fun getDataSourceSupplier(
