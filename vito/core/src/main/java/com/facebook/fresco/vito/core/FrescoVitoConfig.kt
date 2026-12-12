@@ -206,6 +206,16 @@ interface FrescoVitoConfig {
   fun skipRedundantIntrinsicSizeWrites(): Boolean = false
 
   /**
+   * Default for `VitoImage`'s `skipIntrinsicSizeForFixedSize`. When true, a `VitoImage` whose width
+   * and height are both fixed measures without reading the image's size, so a result that changes
+   * that size (placeholder to final image) redraws the image instead of measuring it again. A
+   * flexible dimension still reads the size, since the image can change the box. Unlike
+   * [skipRedundantIntrinsicSizeWrites], which skips updates where the size has not changed, this
+   * skips the measure when it does change.
+   */
+  fun skipIntrinsicSizeForFixedSize(): Boolean = false
+
+  /**
    * Enables layout-based prefetch telemetry: captures the origin and duration of the prefetch that
    * populated the cache, and annotates them onto the image load event.
    */
