@@ -1345,6 +1345,63 @@ class DefaultRawBitmapDecoderTest {
     }
   }
 
+  @Test
+  fun decodeStream_maximumDimensionOrValidationOff_isAccepted() {
+    val expected = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+    val reporter = RecordingErrorReporter()
+    val validating = createDecoder(
+        PlatformDecoderOptions(enableDecodeDimensionValidation = true, errorReporter = reporter),
+    )
+    val notValidating = createDecoder(PlatformDecoderOptions(errorReporter = reporter))
+
+    mockStatic(BitmapFactory::class.java).use {
+      whenever(
+          BitmapFactory.decodeStream(
+              any<InputStream>(),
+              isNull(),
+              any<BitmapFactory.Options>(),
+          ),
+      )
+          .thenReturn(expected)
+
+      val stream = ByteArrayInputStream(byteArrayOf(1))
+      assertThat(validating.decode(stream, decodeOptions(32768, 32768), null, null))
+          .isSameAs(expected)
+      assertThat(notValidating.decode(stream, decodeOptions(0, 1), null, null)).isSameAs(expected)
+    }
+    assertThat(reporter.reports).isEmpty()
+  }
+
+  @Test
+  fun decodeStream_invalidDimensions_reportsEachRejectedBoundary() {
+    val reporter = RecordingErrorReporter()
+    val decoder = createDecoder(
+        PlatformDecoderOptions(enableDecodeDimensionValidation = true, errorReporter = reporter),
+    )
+
+    for ((width, height) in listOf(0 to 1, 1 to 0, 32769 to 1, 1 to 32769)) {
+      val result =
+          decoder.decode(
+              ByteArrayInputStream(byteArrayOf(1)),
+              decodeOptions(width, height),
+              null,
+              null,
+          )
+      assertThat(result).isNull()
+    }
+    assertThat(
+        decoder.decode(ByteArrayInputStream(encodePng(2, 2)), decodeOptions(2, 2), null, null),
+    )
+        .isNotNull()
+    assertThat(reporter.reports.map { it.message })
+        .containsExactly(
+            "Rejecting decode with invalid dimensions: 0x1",
+            "Rejecting decode with invalid dimensions: 1x0",
+            "Rejecting decode with invalid dimensions: 32769x1",
+            "Rejecting decode with invalid dimensions: 1x32769",
+        )
+  }
+
   private fun createDecoder(
       options: PlatformDecoderOptions,
       bufferPool: Pools.Pool<ByteBuffer> = RecordingBufferPool(ByteBuffer.allocate(128)),

@@ -218,26 +218,7 @@ class DefaultRawBitmapDecoder(
 
     // Reject images with invalid or excessively large dimensions before passing to the native
     // decoder. Some vendor JPEG libraries (libjpeg-alpha.so) crash on malformed or oversized data.
-    if (
-        platformDecoderOptions.enableDecodeDimensionValidation &&
-            (targetWidth <= 0 ||
-                targetHeight <= 0 ||
-                targetWidth > MAX_DECODE_DIMENSION ||
-                targetHeight > MAX_DECODE_DIMENSION)
-    ) {
-      val message =
-          String.format(
-              Locale.ROOT,
-              "Rejecting decode with invalid dimensions: %dx%d",
-              targetWidth,
-              targetHeight,
-          )
-      FLog.e(TAG, message)
-      platformDecoderOptions.errorReporter?.reportError(
-          "DECODE_DIMENSION_VALIDATION",
-          message,
-          null,
-      )
+    if (rejectInvalidDimensions(targetWidth, targetHeight)) {
       return null
     }
 
@@ -376,6 +357,23 @@ class DefaultRawBitmapDecoder(
     }
 
     return decodedBitmap
+  }
+
+  private fun rejectInvalidDimensions(width: Int, height: Int): Boolean {
+    if (
+        !platformDecoderOptions.enableDecodeDimensionValidation ||
+            (width > 0 &&
+                height > 0 &&
+                width <= MAX_DECODE_DIMENSION &&
+                height <= MAX_DECODE_DIMENSION)
+    ) {
+      return false
+    }
+    val message =
+        String.format(Locale.ROOT, "Rejecting decode with invalid dimensions: %dx%d", width, height)
+    FLog.e(TAG, message)
+    platformDecoderOptions.errorReporter?.reportError("DECODE_DIMENSION_VALIDATION", message, null)
+    return true
   }
 
   private fun retryDecode(
