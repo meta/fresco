@@ -24,7 +24,7 @@ Find out more at our [website](http://frescolib.org/index.html).
 
 Fresco can be included in any Android application.
 
-Fresco supports Android 2.3 (Gingerbread) and later.
+Fresco supports Android API level 23 and later.
 
 ## Using Fresco in your application
 
