@@ -53,6 +53,19 @@ class BytesRangeTest {
   }
 
   @Test
+  fun testContentRangeDistinguishesFiniteAndTerminalEnds() {
+    val finite = fromContentRangeHeader("bytes 4-8/10")
+    val terminal = fromContentRangeHeader("bytes 4-9/10")
+
+    assertThat(finite?.to).describedAs("finite end byte").isEqualTo(8)
+    assertThat(finite?.toHttpRangeHeaderValue()).isEqualTo("bytes=4-8")
+    assertThat(terminal?.to)
+        .describedAs("terminal end sentinel")
+        .isEqualTo(BytesRange.TO_END_OF_CONTENT)
+    assertThat(terminal?.toHttpRangeHeaderValue()).isEqualTo("bytes=4-")
+  }
+
+  @Test
   fun testFromContentRangeHeaderWithInvalidHeader() {
     assertThat(fromContentRangeHeader(null)).isNull()
     assertInvalidFromContentRangeHeader("not bytes 0-499/1234")
