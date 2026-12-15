@@ -33,6 +33,35 @@ class ContextChainTest {
   }
 
   @Test
+  fun testChildExtrasOverrideAndSnapshotParentExtras() {
+    val parent = ContextChain(
+        "parent_tag",
+        "parent_name",
+        mapOf("shared" to "parent-value", "inherited" to "original-parent-value"),
+        null,
+    )
+    val childExtras =
+        mutableMapOf("shared" to "child-value", "child-only" to "original-child-value")
+    val child = ContextChain("child_tag", "child_name", childExtras, parent)
+
+    childExtras["child-only"] = "updated-child-value"
+    parent.putObjectExtra("inherited", "updated-parent-value")
+
+    assertThat(child.getStringExtra("shared"))
+        .describedAs("child override")
+        .isEqualTo("child-value")
+    assertThat(child.getStringExtra("inherited"))
+        .describedAs("parent snapshot")
+        .isEqualTo("original-parent-value")
+    assertThat(child.getStringExtra("child-only"))
+        .describedAs("constructor input snapshot")
+        .isEqualTo("original-child-value")
+    assertThat(parent.getStringExtra("shared"))
+        .describedAs("parent's shared value")
+        .isEqualTo("parent-value")
+  }
+
+  @Test
   fun testPutStringExtra() {
     val contextChain = ContextChain(
         "grandchild_tag",
