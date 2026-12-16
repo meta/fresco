@@ -19,6 +19,7 @@ import com.facebook.common.memory.DecodeBufferHelper
 import com.facebook.common.streams.LimitedInputStream
 import com.facebook.common.streams.TailAppendingInputStream
 import com.facebook.imageformat.DefaultImageFormats
+import com.facebook.imageformat.ImageFormat
 import com.facebook.imageformat.ImageFormatChecker
 import com.facebook.imagepipeline.memory.BitmapPool
 import com.facebook.imageutils.JfifUtil
@@ -218,7 +219,13 @@ class DefaultRawBitmapDecoder(
             (readReportingErrors { decodeStream.readBytes() } ?: return null).also { data = it }
           }
       val format = ImageFormatChecker.getImageFormat_WrapIOException(ByteArrayInputStream(header))
-      if (format == DefaultImageFormats.JPEG || format == DefaultImageFormats.HEIF) {
+      if (
+          format == DefaultImageFormats.JPEG ||
+              format == DefaultImageFormats.HEIF ||
+              format == DefaultImageFormats.AVIF ||
+              format == DefaultImageFormats.DNG ||
+              hasWebpExifChunk(format, header)
+      ) {
         val stream = data?.let { ByteArrayInputStream(it) } ?: decodeStream
         return decode(stream, options, null, colorSpace)
       }
@@ -433,6 +440,13 @@ class DefaultRawBitmapDecoder(
         null
       }
 
+  private fun hasWebpExifChunk(format: ImageFormat, header: ByteArray): Boolean =
+      (format == DefaultImageFormats.WEBP_EXTENDED ||
+          format == DefaultImageFormats.WEBP_EXTENDED_WITH_ALPHA ||
+          format == DefaultImageFormats.WEBP_ANIMATED) &&
+          header.size > VP8X_FLAGS_OFFSET &&
+          (header[VP8X_FLAGS_OFFSET].toInt() and VP8X_EXIF_FLAG) != 0
+
   private fun rejectInvalidDimensions(width: Int, height: Int): Boolean {
     if (
         !platformDecoderOptions.enableDecodeDimensionValidation ||
@@ -572,6 +586,8 @@ class DefaultRawBitmapDecoder(
     private const val TAG = "DefaultRawBitmapDecoder"
     private const val MAX_DECODE_DIMENSION = 32768
     private const val SNIFF_HEADER_SIZE = 64
+    private const val VP8X_FLAGS_OFFSET = 20
+    private const val VP8X_EXIF_FLAG = 0x08
     private val EOI_TAIL =
         byteArrayOf(JfifUtil.MARKER_FIRST_BYTE.toByte(), JfifUtil.MARKER_EOI.toByte())
   }

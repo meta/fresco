@@ -1645,6 +1645,51 @@ class DefaultRawBitmapDecoderTest {
     }
   }
 
+  @Test
+  fun decodeStream_orientedFormats_keepBitmapFactory() {
+    val expected = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+    val avif = byteArrayOf(0, 0, 0, 0x1C) + "ftypavif".toByteArray(Charsets.US_ASCII) + ByteArray(8)
+    val dng = byteArrayOf(0x49, 0x49, 0x2A, 0) + ByteArray(16)
+    val decoder = createDecoder(PlatformDecoderOptions(useImageDecoderForStaticDecode = true))
+
+    mockStatic(BitmapFactory::class.java).use {
+      whenever(
+          BitmapFactory.decodeStream(
+              any<InputStream>(),
+              isNull(),
+              any<BitmapFactory.Options>(),
+          ),
+      )
+          .thenReturn(expected)
+      mockStatic(ImageDecoder::class.java).use { imageDecoder ->
+        for (data in
+            listOf(avif, dng, extendedWebp(0x08), extendedWebp(0x18), extendedWebp(0x0A))) {
+          val result =
+              decoder.decode(
+                  ByteArrayInputStream(data),
+                  null,
+                  1,
+                  Bitmap.Config.ARGB_8888,
+                  null,
+                  null,
+              )
+          assertThat(result).isSameAs(expected)
+        }
+        imageDecoder.verifyNoInteractions()
+
+        decoder.decode(
+            ByteArrayInputStream(extendedWebp(0x10)),
+            null,
+            1,
+            Bitmap.Config.ARGB_8888,
+            null,
+            null,
+        )
+        imageDecoder.verify { ImageDecoder.createSource(any<ByteBuffer>()) }
+      }
+    }
+  }
+
   private fun createDecoder(
       options: PlatformDecoderOptions,
       bufferPool: Pools.Pool<ByteBuffer> = RecordingBufferPool(ByteBuffer.allocate(128)),
@@ -1660,6 +1705,13 @@ class DefaultRawBitmapDecoderTest {
         inSampleSize = 1
         inPreferredConfig = Bitmap.Config.ARGB_8888
       }
+
+  private fun extendedWebp(flags: Int): ByteArray =
+      "RIFF".toByteArray(Charsets.US_ASCII) +
+          ByteArray(4) +
+          "WEBPVP8X".toByteArray(Charsets.US_ASCII) +
+          byteArrayOf(10, 0, 0, 0, flags.toByte()) +
+          ByteArray(9)
 
   private fun encodePng(width: Int, height: Int): ByteArray =
       encode(Bitmap.CompressFormat.PNG, width, height)
