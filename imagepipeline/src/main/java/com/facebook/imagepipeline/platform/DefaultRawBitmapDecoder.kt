@@ -18,6 +18,8 @@ import com.facebook.common.logging.FLog
 import com.facebook.common.memory.DecodeBufferHelper
 import com.facebook.common.streams.LimitedInputStream
 import com.facebook.common.streams.TailAppendingInputStream
+import com.facebook.imageformat.DefaultImageFormats
+import com.facebook.imageformat.ImageFormatChecker
 import com.facebook.imagepipeline.memory.BitmapPool
 import com.facebook.imageutils.JfifUtil
 import java.io.ByteArrayInputStream
@@ -200,6 +202,51 @@ class DefaultRawBitmapDecoder(
       colorSpace: ColorSpace?,
   ): Bitmap? {
     val options = buildDecodeOptions(sampleSize, prePassStream, bitmapConfig)
+    if (
+        platformDecoderOptions.useImageDecoderForStaticDecode &&
+            regionToDecode == null &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+    ) {
+      if (rejectInvalidDimensions(options.outWidth, options.outHeight)) {
+        return null
+      }
+      val (data, format) =
+          try {
+            val bytes = decodeStream.readBytes()
+            bytes to ImageFormatChecker.getImageFormat_WrapIOException(ByteArrayInputStream(bytes))
+          } catch (e: IOException) {
+            FLog.e(TAG, "ImageDecoder read error", e)
+            platformDecoderOptions.errorReporter?.reportError(
+                "IMAGE_DECODER_ERROR",
+                "ImageDecoder read error",
+                e,
+            )
+            return null
+          } catch (error: Error) {
+            if (!platformDecoderOptions.catchNativeDecoderErrors) throw error
+            FLog.e(TAG, "Native decoder error", error)
+            platformDecoderOptions.errorReporter?.reportError(
+                "NATIVE_DECODER_ERROR",
+                "Native decoder error",
+                error,
+            )
+            return null
+          }
+      if (format == DefaultImageFormats.JPEG || format == DefaultImageFormats.HEIF) {
+        return decode(ByteArrayInputStream(data), options, null, colorSpace)
+      }
+      return ImageDecoderHelper.decode(
+          data,
+          options,
+          if (platformDecoderOptions.forceSrgbColorSpace || colorSpace != null) {
+            colorSpace ?: ColorSpace.get(ColorSpace.Named.SRGB)
+          } else {
+            null
+          },
+          platformDecoderOptions.errorReporter,
+          platformDecoderOptions.catchNativeDecoderErrors,
+      )
+    }
     return decode(decodeStream, options, regionToDecode, colorSpace)
   }
 

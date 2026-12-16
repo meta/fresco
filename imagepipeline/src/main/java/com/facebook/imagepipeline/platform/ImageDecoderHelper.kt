@@ -38,7 +38,7 @@ internal object ImageDecoderHelper {
           val isHardware = options.inPreferredConfig == Bitmap.Config.HARDWARE
           decoder.allocator =
               if (isHardware) ImageDecoder.ALLOCATOR_DEFAULT else ImageDecoder.ALLOCATOR_SOFTWARE
-          decoder.isMutableRequired = options.inMutable && !isHardware
+          decoder.isMutableRequired = false
           if (options.inSampleSize > 1) {
             decoder.setTargetSampleSize(options.inSampleSize)
           }

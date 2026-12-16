@@ -27,6 +27,11 @@ class PlatformDecoderOptions(
     // pool-free path. Only applies when no BitmapPool is configured. Defaults to false.
     val preferByteArrayDecode: Boolean = false,
     val enableSampledDecodeRetry: Boolean = false,
+    // When true, DefaultRawBitmapDecoder decodes full static non-JPEG, non-HEIF images with
+    // android.graphics.ImageDecoder instead of BitmapFactory on API 28+. JPEG and HEIF keep
+    // BitmapFactory because ImageDecoder applies their EXIF orientation, which the pipeline
+    // applies again. Defaults to false.
+    val useImageDecoderForStaticDecode: Boolean = false,
 ) {
   fun interface DecoderErrorReporter {
     fun reportError(category: String, message: String, cause: Throwable?)

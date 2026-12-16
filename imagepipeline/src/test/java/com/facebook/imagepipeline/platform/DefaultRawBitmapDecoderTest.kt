@@ -11,6 +11,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.BitmapRegionDecoder
 import android.graphics.ColorSpace
+import android.graphics.ImageDecoder
 import android.graphics.Rect
 import android.os.Build
 import androidx.annotation.RequiresApi
@@ -19,6 +20,7 @@ import com.facebook.common.memory.MemoryTrimType
 import com.facebook.imagepipeline.memory.BitmapPool
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.io.InputStream
 import java.nio.ByteBuffer
 import org.assertj.core.api.Assertions.assertThat
@@ -29,6 +31,7 @@ import org.mockito.Mockito.mockStatic
 import org.mockito.kotlin.any
 import org.mockito.kotlin.isNull
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -1402,6 +1405,206 @@ class DefaultRawBitmapDecoderTest {
         )
   }
 
+  @Test
+  fun decodeStream_imageDecoderEnabled_decodesPngWithImageDecoder() {
+    val expected = Bitmap.createBitmap(3, 2, Bitmap.Config.ARGB_8888)
+    val imageDecoder = mock<ImageDecoder>()
+    val boundsFlags = mutableListOf<Boolean>()
+    val bitmapPool = RecordingBitmapPool(Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888))
+    val decoder = createDecoder(
+        PlatformDecoderOptions(useImageDecoderForStaticDecode = true),
+        bitmapPool = bitmapPool,
+        bitmapSizeCalculator = { width, height, _ -> width * height * 4 },
+    )
+    val png = encodePng(width = 6, height = 4)
+
+    mockStatic(BitmapFactory::class.java).use {
+      whenever(
+          BitmapFactory.decodeStream(
+              any<InputStream>(),
+              isNull(),
+              any<BitmapFactory.Options>(),
+          ),
+      )
+          .thenAnswer { invocation ->
+            val options = invocation.getArgument<BitmapFactory.Options>(2)
+            boundsFlags.add(options.inJustDecodeBounds)
+            options.outWidth = 6
+            options.outHeight = 4
+            null
+          }
+      mockStatic(ImageDecoder::class.java).use {
+        whenever(ImageDecoder.createSource(any<ByteBuffer>())).thenReturn(mock())
+        whenever(
+            ImageDecoder.decodeBitmap(
+                any<ImageDecoder.Source>(),
+                any<ImageDecoder.OnHeaderDecodedListener>(),
+            ),
+        )
+            .thenAnswer { invocation ->
+              invocation
+                  .getArgument<ImageDecoder.OnHeaderDecodedListener>(1)
+                  .onHeaderDecoded(imageDecoder, mock(), mock())
+              expected
+            }
+
+        val result =
+            decoder.decode(
+                ByteArrayInputStream(png),
+                ByteArrayInputStream(png),
+                2,
+                Bitmap.Config.ARGB_8888,
+                null,
+                null,
+            )
+
+        assertThat(result).isSameAs(expected)
+      }
+    }
+    assertThat(boundsFlags).containsExactly(true)
+    assertThat(bitmapPool.requestedSizes).isEmpty()
+    verify(imageDecoder).allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+    verify(imageDecoder).isMutableRequired = false
+    verify(imageDecoder).setTargetSampleSize(2)
+    verify(imageDecoder).setTargetColorSpace(ColorSpace.get(ColorSpace.Named.SRGB))
+    verify(imageDecoder).setOnPartialImageListener(any())
+  }
+
+  @Test
+  fun decodeStream_imageDecoderReadError_honorsNativeErrorGate() {
+    val failingStream =
+        object : InputStream() {
+          override fun read(): Int = throw OutOfMemoryError("read")
+        }
+    val reporter = RecordingErrorReporter()
+    val catching = createDecoder(
+        PlatformDecoderOptions(
+            catchNativeDecoderErrors = true,
+            useImageDecoderForStaticDecode = true,
+            errorReporter = reporter,
+        ),
+    )
+    val throwing = createDecoder(PlatformDecoderOptions(useImageDecoderForStaticDecode = true))
+
+    assertThat(catching.decode(failingStream, null, 1, Bitmap.Config.ARGB_8888, null, null))
+        .isNull()
+    assertThat(reporter.reports.map { it.category }).containsExactly("NATIVE_DECODER_ERROR")
+    assertThatThrownBy {
+          throwing.decode(failingStream, null, 1, Bitmap.Config.ARGB_8888, null, null)
+        }
+        .isInstanceOf(OutOfMemoryError::class.java)
+  }
+
+  @Test
+  fun decodeStream_imageDecoderReadIOException_returnsNullAndReports() {
+    val failingStream =
+        object : InputStream() {
+          override fun read(): Int = throw IOException("read")
+        }
+    val reporter = RecordingErrorReporter()
+    val decoder = createDecoder(
+        PlatformDecoderOptions(useImageDecoderForStaticDecode = true, errorReporter = reporter),
+    )
+
+    assertThat(decoder.decode(failingStream, null, 1, Bitmap.Config.ARGB_8888, null, null)).isNull()
+    assertThat(reporter.reports.map { it.category }).containsExactly("IMAGE_DECODER_ERROR")
+  }
+
+  @Test
+  fun decodeStream_imageDecoderInvalidDimensions_rejectsBeforeRead() {
+    val unreadableStream =
+        object : InputStream() {
+          override fun read(): Int = throw AssertionError("stream read")
+        }
+    val reporter = RecordingErrorReporter()
+    val decoder = createDecoder(
+        PlatformDecoderOptions(
+            enableDecodeDimensionValidation = true,
+            useImageDecoderForStaticDecode = true,
+            errorReporter = reporter,
+        ),
+    )
+
+    assertThat(decoder.decode(unreadableStream, null, 1, Bitmap.Config.ARGB_8888, null, null))
+        .isNull()
+    assertThat(reporter.reports.map { it.category }).containsExactly("DECODE_DIMENSION_VALIDATION")
+  }
+
+  @Test
+  fun decodeStream_imageDecoderFails_returnsNullAndReports() {
+    val cases = listOf(
+        IOException("corrupt") to "IMAGE_DECODER_ERROR",
+        OutOfMemoryError("failed to allocate hardware Bitmap!") to "NATIVE_DECODER_ERROR",
+        IllegalArgumentException("non-RGB target color space") to "NATIVE_DECODER_ERROR",
+        IllegalStateException("native decode failure") to "NATIVE_DECODER_ERROR",
+    )
+    for ((failure, category) in cases) {
+      val reporter = RecordingErrorReporter()
+      val decoder = createDecoder(
+          PlatformDecoderOptions(
+              catchNativeDecoderErrors = true,
+              useImageDecoderForStaticDecode = true,
+              errorReporter = reporter,
+          ),
+      )
+
+      mockStatic(BitmapFactory::class.java).use { bitmapFactory ->
+        mockStatic(ImageDecoder::class.java).use {
+          whenever(ImageDecoder.createSource(any<ByteBuffer>())).thenReturn(mock())
+          whenever(
+              ImageDecoder.decodeBitmap(
+                  any<ImageDecoder.Source>(),
+                  any<ImageDecoder.OnHeaderDecodedListener>(),
+              ),
+          )
+              .thenThrow(failure)
+
+          val result =
+              decoder.decode(
+                  ByteArrayInputStream(encodePng(width = 2, height = 2)),
+                  null,
+                  1,
+                  Bitmap.Config.ARGB_8888,
+                  null,
+                  null,
+              )
+
+          assertThat(result).isNull()
+        }
+        bitmapFactory.verifyNoInteractions()
+      }
+      assertThat(reporter.reports.map { it.category }).containsExactly(category)
+    }
+  }
+
+  @Test
+  fun decodeStream_jpegDisabledOrRegion_keepsBitmapFactory() {
+    val png = encodePng(width = 4, height = 4)
+    val cases = listOf(
+        Triple(true, encode(Bitmap.CompressFormat.JPEG, width = 4, height = 4), null),
+        Triple(false, png, null),
+        Triple(true, png, Rect(0, 0, 2, 2)),
+    )
+
+    mockStatic(ImageDecoder::class.java).use { imageDecoder ->
+      for ((enabled, data, region) in cases) {
+        val decoder =
+            createDecoder(PlatformDecoderOptions(useImageDecoderForStaticDecode = enabled))
+        val result =
+            decoder.decode(
+                ByteArrayInputStream(data),
+                null,
+                1,
+                Bitmap.Config.ARGB_8888,
+                region,
+                null,
+            )
+        assertThat(result).isNotNull()
+      }
+      imageDecoder.verifyNoInteractions()
+    }
+  }
+
   private fun createDecoder(
       options: PlatformDecoderOptions,
       bufferPool: Pools.Pool<ByteBuffer> = RecordingBufferPool(ByteBuffer.allocate(128)),
@@ -1418,10 +1621,13 @@ class DefaultRawBitmapDecoderTest {
         inPreferredConfig = Bitmap.Config.ARGB_8888
       }
 
-  private fun encodePng(width: Int, height: Int): ByteArray {
+  private fun encodePng(width: Int, height: Int): ByteArray =
+      encode(Bitmap.CompressFormat.PNG, width, height)
+
+  private fun encode(format: Bitmap.CompressFormat, width: Int, height: Int): ByteArray {
     val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
     val output = ByteArrayOutputStream()
-    check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output))
+    check(bitmap.compress(format, 100, output))
     bitmap.recycle()
     return output.toByteArray()
   }
