@@ -12,6 +12,7 @@ import android.graphics.PointF
 import android.graphics.Rect
 import android.util.Pair
 import com.facebook.common.internal.Supplier
+import com.facebook.drawee.drawable.ScalingUtils.ScaleType
 import com.facebook.fresco.middleware.HasExtraData
 import com.facebook.fresco.ui.common.ControllerListener2.Extras
 import com.facebook.fresco.vito.core.FrescoDrawableInterface
@@ -19,6 +20,7 @@ import com.facebook.fresco.vito.core.VitoImageRequest
 import com.facebook.fresco.vito.core.impl.FrescoDrawable2
 import com.facebook.fresco.vito.options.ImageOptions
 import java.util.LinkedHashMap
+import org.assertj.core.api.Assertions.assertThat
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -294,22 +296,18 @@ class DefaultDebugOverlayFactory2Test {
   }
 
   @Test
-  fun testSetData_withImageRequestAndExtendedInfo_addsScaleType() {
+  fun testSetData_withImageRequestAndExtendedInfo_showsScaleTypeDescription() {
     val factory = createFactory(showExtendedInformation = true)
-    val imageOptions = ImageOptions.defaults()
     val imageRequest = VitoImageRequest(
         resources = mock(),
         imageSource = mock(),
-        imageOptions = imageOptions,
+        imageOptions = ImageOptions.create().scale(ScaleType.CENTER_CROP).build(),
         finalImageRequest = null,
         finalImageCacheKey = null,
     )
     whenever(frescoDrawable2.imageRequest).thenReturn(imageRequest)
     factory.callSetData(overlay, frescoDrawable2, null)
-    assertEquals(
-        imageOptions.actualImageScaleType.toString(),
-        getDebugData(overlay)["scale"]?.first,
-    )
+    assertThat(getDebugData(overlay)["scale"]?.first).isEqualTo("center_crop")
   }
 
   @Test

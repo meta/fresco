@@ -121,7 +121,7 @@ open class DefaultDebugOverlayFactory2(
     if (imageRequest == null || !showExtendedInformation) {
       return
     }
-    overlay.addDebugData("scale", imageRequest.imageOptions.actualImageScaleType.toString())
+    overlay.addDebugData("scale", imageRequest.imageOptions.actualImageScaleType.description)
   }
 
   companion object {
