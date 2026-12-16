@@ -53,6 +53,7 @@ dependencies {
         exclude group: 'org.apache.httpcomponents', module: 'httpclient'
     }
     testImplementation TestDeps.truth
+    testImplementation TestDeps.AndroidX.testRunner
 }
 
 android {
