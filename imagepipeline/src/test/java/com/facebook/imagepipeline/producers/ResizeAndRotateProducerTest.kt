@@ -430,6 +430,69 @@ class ResizeAndRotateProducerTest {
   }
 
   @Test
+  fun testResizeKeepsTheIccProfileOnlyWhenTheRequestAsks() {
+    whenResizingEnabled()
+    `when`(mImageRequest.getResizeOptions())
+        .thenReturn(
+            ResizeOptions(
+                300,
+                600,
+                keepColorProfile = true,
+                transcoder = ResizeOptions.Transcoder.DEFAULT,
+            ),
+        )
+    whenRequestSpecificRotation(RotationOptions.NO_ROTATION)
+
+    provideFinalResult(DefaultImageFormats.JPEG, 600, 1200, 0, ExifInterface.ORIENTATION_NORMAL)
+    verifyAFinalResultPassedThroughResized()
+
+    mockedNativeJpegTranscoder.verify(
+        {
+          NativeJpegTranscoder.transcodeJpeg(
+              any(InputStream::class.java),
+              any(OutputStream::class.java),
+              eq(0),
+              eq(4),
+              eq(DEFAULT_JPEG_QUALITY),
+              eq(true),
+          )
+        },
+    )
+    verifyZeroJpegTranscoderInteractions()
+  }
+
+  @Test
+  fun testExifRotationKeepsTheIccProfileOnlyWhenTheRequestAsks() {
+    whenResizingEnabled()
+    `when`(mImageRequest.getResizeOptions())
+        .thenReturn(
+            ResizeOptions(
+                10,
+                10,
+                keepColorProfile = true,
+                transcoder = ResizeOptions.Transcoder.DEFAULT,
+            ),
+        )
+    val exifOrientation = ExifInterface.ORIENTATION_FLIP_HORIZONTAL
+    whenRequestsRotationFromMetadataWithoutDeferring()
+    provideFinalResult(DefaultImageFormats.JPEG, 10, 10, 0, exifOrientation)
+
+    mockedNativeJpegTranscoder.verify(
+        {
+          NativeJpegTranscoder.transcodeJpegWithExifOrientation(
+              any(InputStream::class.java),
+              any(OutputStream::class.java),
+              eq(exifOrientation),
+              eq(8),
+              eq(DEFAULT_JPEG_QUALITY),
+              eq(true),
+          )
+        },
+    )
+    verifyZeroJpegTranscoderExifOrientationInteractions()
+  }
+
+  @Test
   fun testDoesNotResizeIfJpegButResizingDisabled() {
     whenResizingDisabled()
     val preferredWidth = 300
