@@ -11,10 +11,12 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.ColorSpace;
 import android.graphics.Rect;
+import android.os.Build;
 import androidx.core.util.Pools;
 import com.facebook.common.internal.Preconditions;
 import com.facebook.common.references.CloseableReference;
 import com.facebook.common.references.ResourceReleaser;
+import com.facebook.imagepipeline.bitmaps.SimpleBitmapReleaser;
 import com.facebook.imagepipeline.image.EncodedImage;
 import com.facebook.imagepipeline.memory.BitmapPool;
 import com.facebook.imagepipeline.memory.DummyBitmapPool;
@@ -170,6 +172,10 @@ public abstract class DefaultDecoder implements PlatformDecoder {
     }
     if (mAvoidPoolRelease) {
       return CloseableReference.of(bitmap, NoOpResourceReleaser.INSTANCE);
+    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+        && bitmap.getConfig() == Bitmap.Config.HARDWARE) {
+      // HARDWARE bitmaps never come from the pool, so they must not be released into it.
+      return CloseableReference.of(bitmap, SimpleBitmapReleaser.getInstance());
     } else {
       return CloseableReference.of(bitmap, mBitmapPool);
     }
