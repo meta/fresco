@@ -1471,6 +1471,46 @@ class DefaultRawBitmapDecoderTest {
   }
 
   @Test
+  fun decodeStream_markableStream_sniffsHeaderBeforeCopy() {
+    val expected = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+    val jpegStream = ByteArrayInputStream(encode(Bitmap.CompressFormat.JPEG, width = 4, height = 4))
+    val png = encodePng(width = 4, height = 4)
+    var sourceSize = -1
+    val decoder = createDecoder(PlatformDecoderOptions(useImageDecoderForStaticDecode = true))
+
+    mockStatic(BitmapFactory::class.java).use {
+      whenever(
+          BitmapFactory.decodeStream(any<InputStream>(), isNull(), any<BitmapFactory.Options>()),
+      )
+          .thenAnswer { invocation ->
+            assertThat(invocation.getArgument<InputStream>(0)).isSameAs(jpegStream)
+            expected
+          }
+      mockStatic(ImageDecoder::class.java).use {
+        whenever(ImageDecoder.createSource(any<ByteBuffer>())).thenAnswer { invocation ->
+          sourceSize = invocation.getArgument<ByteBuffer>(0).remaining()
+          mock<ImageDecoder.Source>()
+        }
+        whenever(
+            ImageDecoder.decodeBitmap(
+                any<ImageDecoder.Source>(),
+                any<ImageDecoder.OnHeaderDecodedListener>(),
+            ),
+        )
+            .thenReturn(expected)
+
+        assertThat(decoder.decode(jpegStream, null, 1, Bitmap.Config.ARGB_8888, null, null))
+            .isSameAs(expected)
+        assertThat(
+            decoder.decode(ByteArrayInputStream(png), null, 1, Bitmap.Config.ARGB_8888, null, null),
+        )
+            .isSameAs(expected)
+      }
+    }
+    assertThat(sourceSize).isEqualTo(png.size)
+  }
+
+  @Test
   fun decodeStream_imageDecoderReadError_honorsNativeErrorGate() {
     val failingStream =
         object : InputStream() {

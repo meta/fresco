@@ -210,33 +210,21 @@ class DefaultRawBitmapDecoder(
       if (rejectInvalidDimensions(options.outWidth, options.outHeight)) {
         return null
       }
-      val (data, format) =
-          try {
-            val bytes = decodeStream.readBytes()
-            bytes to ImageFormatChecker.getImageFormat_WrapIOException(ByteArrayInputStream(bytes))
-          } catch (e: IOException) {
-            FLog.e(TAG, "ImageDecoder read error", e)
-            platformDecoderOptions.errorReporter?.reportError(
-                "IMAGE_DECODER_ERROR",
-                "ImageDecoder read error",
-                e,
-            )
-            return null
-          } catch (error: Error) {
-            if (!platformDecoderOptions.catchNativeDecoderErrors) throw error
-            FLog.e(TAG, "Native decoder error", error)
-            platformDecoderOptions.errorReporter?.reportError(
-                "NATIVE_DECODER_ERROR",
-                "Native decoder error",
-                error,
-            )
-            return null
+      var data: ByteArray? = null
+      val header =
+          if (decodeStream.markSupported()) {
+            readReportingErrors { readHeader(decodeStream) } ?: return null
+          } else {
+            (readReportingErrors { decodeStream.readBytes() } ?: return null).also { data = it }
           }
+      val format = ImageFormatChecker.getImageFormat_WrapIOException(ByteArrayInputStream(header))
       if (format == DefaultImageFormats.JPEG || format == DefaultImageFormats.HEIF) {
-        return decode(ByteArrayInputStream(data), options, null, colorSpace)
+        val stream = data?.let { ByteArrayInputStream(it) } ?: decodeStream
+        return decode(stream, options, null, colorSpace)
       }
+      val bytes = data ?: readReportingErrors { decodeStream.readBytes() } ?: return null
       return ImageDecoderHelper.decode(
-          data,
+          bytes,
           options,
           if (platformDecoderOptions.forceSrgbColorSpace || colorSpace != null) {
             colorSpace ?: ColorSpace.get(ColorSpace.Named.SRGB)
@@ -406,6 +394,45 @@ class DefaultRawBitmapDecoder(
     return decodedBitmap
   }
 
+  /** Reads the first [SNIFF_HEADER_SIZE] bytes and rewinds the stream. */
+  private fun readHeader(stream: InputStream): ByteArray {
+    stream.mark(SNIFF_HEADER_SIZE)
+    try {
+      val header = ByteArray(SNIFF_HEADER_SIZE)
+      var length = 0
+      while (length < header.size) {
+        val read = stream.read(header, length, header.size - length)
+        if (read < 0) break
+        length += read
+      }
+      return header.copyOf(length)
+    } finally {
+      stream.reset()
+    }
+  }
+
+  private inline fun readReportingErrors(read: () -> ByteArray): ByteArray? =
+      try {
+        read()
+      } catch (e: IOException) {
+        FLog.e(TAG, "ImageDecoder read error", e)
+        platformDecoderOptions.errorReporter?.reportError(
+            "IMAGE_DECODER_ERROR",
+            "ImageDecoder read error",
+            e,
+        )
+        null
+      } catch (error: Error) {
+        if (!platformDecoderOptions.catchNativeDecoderErrors) throw error
+        FLog.e(TAG, "Native decoder error", error)
+        platformDecoderOptions.errorReporter?.reportError(
+            "NATIVE_DECODER_ERROR",
+            "Native decoder error",
+            error,
+        )
+        null
+      }
+
   private fun rejectInvalidDimensions(width: Int, height: Int): Boolean {
     if (
         !platformDecoderOptions.enableDecodeDimensionValidation ||
@@ -544,6 +571,7 @@ class DefaultRawBitmapDecoder(
   companion object {
     private const val TAG = "DefaultRawBitmapDecoder"
     private const val MAX_DECODE_DIMENSION = 32768
+    private const val SNIFF_HEADER_SIZE = 64
     private val EOI_TAIL =
         byteArrayOf(JfifUtil.MARKER_FIRST_BYTE.toByte(), JfifUtil.MARKER_EOI.toByte())
   }
