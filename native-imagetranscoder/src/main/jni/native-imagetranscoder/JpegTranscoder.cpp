@@ -29,12 +29,14 @@ static void JpegTranscoder_transcodeJpeg(
     jobject os,
     jint rotation_degrees,
     jint downscale_numerator,
-    jint quality) {
+    jint quality,
+    jboolean keep_icc_profile) {
   ScaleFactor scale_factor{(uint8_t)downscale_numerator, 8};
   RotationType rotation_type =
       getRotationTypeFromDegrees(env, rotation_degrees);
   RETURN_IF_EXCEPTION_PENDING;
-  transformJpeg(env, is, os, rotation_type, scale_factor, quality);
+  transformJpeg(
+      env, is, os, rotation_type, scale_factor, quality, keep_icc_profile);
 }
 
 static void JpegTranscoder_transcodeJpegWithExifOrientation(
@@ -44,20 +46,22 @@ static void JpegTranscoder_transcodeJpegWithExifOrientation(
     jobject os,
     jint exif_orientation,
     jint downscale_numerator,
-    jint quality) {
+    jint quality,
+    jboolean keep_icc_profile) {
   ScaleFactor scale_factor{(uint8_t)downscale_numerator, 8};
   RotationType rotation_type =
       getRotationTypeFromRawExifOrientation(env, exif_orientation);
   RETURN_IF_EXCEPTION_PENDING;
-  transformJpeg(env, is, os, rotation_type, scale_factor, quality);
+  transformJpeg(
+      env, is, os, rotation_type, scale_factor, quality, keep_icc_profile);
 }
 
 static JNINativeMethod gJpegTranscoderMethods[] = {
     {"nativeTranscodeJpeg",
-     "(Ljava/io/InputStream;Ljava/io/OutputStream;III)V",
+     "(Ljava/io/InputStream;Ljava/io/OutputStream;IIIZ)V",
      (void*)JpegTranscoder_transcodeJpeg},
     {"nativeTranscodeJpegWithExifOrientation",
-     "(Ljava/io/InputStream;Ljava/io/OutputStream;III)V",
+     "(Ljava/io/InputStream;Ljava/io/OutputStream;IIIZ)V",
      (void*)JpegTranscoder_transcodeJpegWithExifOrientation},
 };
 

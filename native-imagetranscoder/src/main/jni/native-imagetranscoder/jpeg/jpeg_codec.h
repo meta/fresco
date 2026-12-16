@@ -44,6 +44,7 @@ void encodeJpegIntoOutputStream(
  * @param scale_factor
  * @param crop_info
  * @param quality
+ * @param keep_icc_profile copy the ICC profile (APP2) into the output
  */
 void transformJpeg(
     JNIEnv* env,
@@ -51,7 +52,8 @@ void transformJpeg(
     jobject os,
     RotationType rotation_type,
     const ScaleFactor& scale_factor,
-    int quality);
+    int quality,
+    bool keep_icc_profile = false);
 
 } // namespace jpeg
 } // namespace imagepipeline

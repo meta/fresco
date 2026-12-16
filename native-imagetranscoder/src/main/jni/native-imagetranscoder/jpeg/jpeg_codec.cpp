@@ -10,6 +10,7 @@
 
 #include <setjmp.h>
 #include <stdio.h>
+#include <string.h>
 
 #include <jni.h>
 #include <jpeglib.h>
@@ -163,11 +164,16 @@ JXFORM_CODE getTransformForRotationType(RotationType rotation_type) {
  * <p> Sets source and error handling.
  *
  * <p> Sets decompress parameters to optimize decode time.
+ *
+ * <p> keep_icc_profile saves APP2 only, so jcopy_markers_execute can copy the
+ * ICC profile. APP1 (EXIF) is never kept: a copied orientation would rotate
+ * twice.
  */
 static void initDecompressStruct(
     struct jpeg_decompress_struct& dinfo,
     JpegErrorHandler& error_handler,
-    struct jpeg_source_mgr& source) {
+    struct jpeg_source_mgr& source,
+    bool keep_icc_profile) {
   memset(&dinfo, 0, sizeof(struct jpeg_decompress_struct));
   error_handler.setDecompressStruct(dinfo);
   jpeg_create_decompress(&dinfo);
@@ -186,7 +192,46 @@ static void initDecompressStruct(
   dinfo.enable_2pass_quant = FALSE;
 
   dinfo.src = &source;
+  if (keep_icc_profile) {
+    jpeg_save_markers(&dinfo, JPEG_APP0 + 2, 0xFFFF);
+  }
   jpeg_read_header(&dinfo, true);
+}
+
+/**
+ * Unlinks every saved marker but ICC_PROFILE APP2. MPF (multi-picture index)
+ * and FlashPix also use APP2; a copied MPF index would point past the output.
+ */
+static void keepOnlyIccProfileMarkers(struct jpeg_decompress_struct& dinfo) {
+  static const char kIccSignature[] = "ICC_PROFILE"; // 12 bytes with the NUL
+  jpeg_saved_marker_ptr* link = &dinfo.marker_list;
+  while (*link != nullptr) {
+    const jpeg_saved_marker_ptr marker = *link;
+    const bool is_icc = marker->marker == JPEG_APP0 + 2 &&
+        marker->data_length >= sizeof(kIccSignature) &&
+        memcmp(marker->data, kIccSignature, sizeof(kIccSignature)) == 0;
+    if (is_icc) {
+      link = &marker->next;
+    } else {
+      *link = marker->next;
+    }
+  }
+}
+
+/**
+ * Resize encodes RGB, so a GRAY or CMYK profile would mistag the output: keep
+ * the ICC chunks only if the profile's data colour space is RGB.
+ */
+static void keepIccProfileOnlyIfRgb(struct jpeg_decompress_struct& dinfo) {
+  // 14-byte chunk prefix (signature, seq, count) + header offset 16.
+  constexpr size_t kColorSpaceOffset = 14 + 16;
+  const jpeg_saved_marker_ptr first = dinfo.marker_list;
+  const bool is_rgb = first != nullptr &&
+      first->data_length >= kColorSpaceOffset + 4 &&
+      memcmp(first->data + kColorSpaceOffset, "RGB ", 4) == 0;
+  if (!is_rgb) {
+    dinfo.marker_list = nullptr;
+  }
 }
 
 /**
@@ -237,7 +282,8 @@ static void rotateJpeg(
     JNIEnv* env,
     struct jpeg_source_mgr& source,
     struct jpeg_destination_mgr& destination,
-    RotationType rotation_type) {
+    RotationType rotation_type,
+    bool keep_icc_profile) {
   JpegErrorHandler error_handler{env};
   if (setjmp(error_handler.setjmpBuffer)) {
     return;
@@ -245,7 +291,7 @@ static void rotateJpeg(
 
   // prepare decompress struct
   struct jpeg_decompress_struct dinfo;
-  initDecompressStruct(dinfo, error_handler, source);
+  initDecompressStruct(dinfo, error_handler, source, keep_icc_profile);
 
   // create compress struct
   struct jpeg_compress_struct cinfo;
@@ -261,6 +307,9 @@ static void rotateJpeg(
   jvirt_barray_ptr* dstcoefs =
       jtransform_adjust_parameters(&dinfo, &cinfo, srccoefs, &xinfo);
   jpeg_write_coefficients(&cinfo, dstcoefs);
+  if (keep_icc_profile) {
+    keepOnlyIccProfileMarkers(dinfo);
+  }
   jcopy_markers_execute(&dinfo, &cinfo, JCOPYOPT_ALL);
   jtransform_execute_transformation(&dinfo, &cinfo, srccoefs, &xinfo);
 
@@ -280,7 +329,8 @@ static void resizeJpeg(
     struct jpeg_source_mgr& source,
     struct jpeg_destination_mgr& destination,
     const ScaleFactor& scale_factor,
-    int quality) {
+    int quality,
+    bool keep_icc_profile) {
   THROW_AND_RETURN_IF(quality < 1, "quality should not be lower than 1");
   THROW_AND_RETURN_IF(quality > 100, "quality should not be greater than 100");
   THROW_AND_RETURN_IF(
@@ -299,7 +349,7 @@ static void resizeJpeg(
 
   // prepare decompress struct
   struct jpeg_decompress_struct dinfo;
-  initDecompressStruct(dinfo, error_handler, source);
+  initDecompressStruct(dinfo, error_handler, source, keep_icc_profile);
   dinfo.scale_num = scale_factor.getNumerator();
   dinfo.scale_denom = scale_factor.getDenominator();
   dinfo.out_color_space = JCS_RGB;
@@ -311,6 +361,10 @@ static void resizeJpeg(
   jpeg_set_quality(&cinfo, quality, false);
   jpeg_start_compress(&cinfo, true);
 
+  if (keep_icc_profile) {
+    keepOnlyIccProfileMarkers(dinfo);
+    keepIccProfileOnlyIfRgb(dinfo);
+  }
   jcopy_markers_execute(&dinfo, &cinfo, JCOPYOPT_ALL);
   size_t row_stride = dinfo.output_width * dinfo.output_components;
   JSAMPARRAY buffer = (*dinfo.mem->alloc_sarray)(
@@ -332,7 +386,8 @@ void transformJpeg(
     jobject os,
     RotationType rotation_type,
     const ScaleFactor& scale_factor,
-    int quality) {
+    int quality,
+    bool keep_icc_profile) {
   const bool should_scale = scale_factor.shouldScale();
   const bool should_rotate = rotation_type != RotationType::ROTATE_0;
   THROW_AND_RETURN_IF(
@@ -350,7 +405,8 @@ void transformJpeg(
         should_rotate ? mem_destination.public_fields
                       : os_wrapper.public_fields,
         scale_factor,
-        quality);
+        quality,
+        keep_icc_profile);
     RETURN_IF_EXCEPTION_PENDING;
   }
 
@@ -362,7 +418,8 @@ void transformJpeg(
         env,
         should_scale ? mem_source.public_fields : is_wrapper.public_fields,
         os_wrapper.public_fields,
-        rotation_type);
+        rotation_type,
+        keep_icc_profile);
   }
 }
 

@@ -121,6 +121,7 @@ public class NativeJpegTranscoder implements ImageTranscoder {
         numerator = softwareNumerator;
       }
       is = encodedImage.getInputStream();
+      final boolean keepIccProfile = resizeOptions != null && resizeOptions.keepColorProfile;
       if (JpegTranscoderUtils.INVERTED_EXIF_ORIENTATIONS.contains(
           encodedImage.getExifOrientation())) {
         // Use exif orientation to rotate since we can't use the rotation angle for
@@ -128,22 +129,26 @@ public class NativeJpegTranscoder implements ImageTranscoder {
         final int exifOrientation =
             JpegTranscoderUtils.getForceRotatedInvertedExifOrientation(
                 rotationOptions, encodedImage);
-        transcodeJpegWithExifOrientation(
-            Preconditions.checkNotNull(is, "Cannot transcode from null input stream!"),
-            outputStream,
-            exifOrientation,
-            numerator,
-            quality);
+        final InputStream input =
+            Preconditions.checkNotNull(is, "Cannot transcode from null input stream!");
+        if (keepIccProfile) {
+          transcodeJpegWithExifOrientation(
+              input, outputStream, exifOrientation, numerator, quality, true);
+        } else {
+          transcodeJpegWithExifOrientation(
+              input, outputStream, exifOrientation, numerator, quality);
+        }
       } else {
         // Use actual rotation angle in degrees to rotate
         final int rotationAngle =
             JpegTranscoderUtils.getRotationAngle(rotationOptions, encodedImage);
-        transcodeJpeg(
-            Preconditions.checkNotNull(is, "Cannot transcode from null input stream!"),
-            outputStream,
-            rotationAngle,
-            numerator,
-            quality);
+        final InputStream input =
+            Preconditions.checkNotNull(is, "Cannot transcode from null input stream!");
+        if (keepIccProfile) {
+          transcodeJpeg(input, outputStream, rotationAngle, numerator, quality, true);
+        } else {
+          transcodeJpeg(input, outputStream, rotationAngle, numerator, quality);
+        }
       }
     } finally {
       Closeables.closeQuietly(is);
@@ -172,6 +177,22 @@ public class NativeJpegTranscoder implements ImageTranscoder {
       final int scaleNumerator,
       final int quality)
       throws IOException {
+    transcodeJpeg(inputStream, outputStream, rotationAngle, scaleNumerator, quality, false);
+  }
+
+  /**
+   * As {@link #transcodeJpeg(InputStream, OutputStream, int, int, int)}; keepIccProfile copies the
+   * ICC profile (APP2) into the output. EXIF is never copied.
+   */
+  @VisibleForTesting
+  public static void transcodeJpeg(
+      final InputStream inputStream,
+      final OutputStream outputStream,
+      final int rotationAngle,
+      final int scaleNumerator,
+      final int quality,
+      final boolean keepIccProfile)
+      throws IOException {
     NativeJpegTranscoderSoLoader.ensure();
     Preconditions.checkArgument(scaleNumerator >= MIN_SCALE_NUMERATOR);
     Preconditions.checkArgument(scaleNumerator <= MAX_SCALE_NUMERATOR);
@@ -185,7 +206,8 @@ public class NativeJpegTranscoder implements ImageTranscoder {
         Preconditions.checkNotNull(outputStream),
         rotationAngle,
         scaleNumerator,
-        quality);
+        quality,
+        keepIccProfile);
   }
 
   @DoNotStrip
@@ -194,7 +216,8 @@ public class NativeJpegTranscoder implements ImageTranscoder {
       OutputStream outputStream,
       int rotationAngle,
       int scaleNominator,
-      int quality)
+      int quality,
+      boolean keepIccProfile)
       throws IOException;
 
   /**
@@ -214,6 +237,23 @@ public class NativeJpegTranscoder implements ImageTranscoder {
       final int scaleNumerator,
       final int quality)
       throws IOException {
+    transcodeJpegWithExifOrientation(
+        inputStream, outputStream, exifOrientation, scaleNumerator, quality, false);
+  }
+
+  /**
+   * As {@link #transcodeJpegWithExifOrientation(InputStream, OutputStream, int, int, int)};
+   * keepIccProfile copies the ICC profile (APP2) into the output. EXIF is never copied.
+   */
+  @VisibleForTesting
+  public static void transcodeJpegWithExifOrientation(
+      final InputStream inputStream,
+      final OutputStream outputStream,
+      final int exifOrientation,
+      final int scaleNumerator,
+      final int quality,
+      final boolean keepIccProfile)
+      throws IOException {
     NativeJpegTranscoderSoLoader.ensure();
     Preconditions.checkArgument(scaleNumerator >= MIN_SCALE_NUMERATOR);
     Preconditions.checkArgument(scaleNumerator <= MAX_SCALE_NUMERATOR);
@@ -228,7 +268,8 @@ public class NativeJpegTranscoder implements ImageTranscoder {
         Preconditions.checkNotNull(outputStream),
         exifOrientation,
         scaleNumerator,
-        quality);
+        quality,
+        keepIccProfile);
   }
 
   @DoNotStrip
@@ -237,6 +278,7 @@ public class NativeJpegTranscoder implements ImageTranscoder {
       OutputStream outputStream,
       int exifOrientation,
       int scaleNominator,
-      int quality)
+      int quality,
+      boolean keepIccProfile)
       throws IOException;
 }

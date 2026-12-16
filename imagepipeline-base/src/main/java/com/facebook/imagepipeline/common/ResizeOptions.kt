@@ -31,6 +31,8 @@ constructor(
     @JvmField val roundUpFraction: Float = DEFAULT_ROUNDUP_FRACTION,
     /* Specify Transcoder behavior */
     @JvmField val transcoder: Transcoder,
+    /* The JPEG resize transcode keeps the ICC colour profile (APP2), defaults to false */
+    @JvmField val keepColorProfile: Boolean = false,
 ) {
 
   @JvmOverloads
@@ -70,7 +72,8 @@ constructor(
     return other is ResizeOptions &&
         width == other.width &&
         height == other.height &&
-        transcoder == other.transcoder
+        transcoder == other.transcoder &&
+        keepColorProfile == other.keepColorProfile
   }
 
   override fun toString(): String = String.format(null as Locale?, "%dx%d", width, height)
