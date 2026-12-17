@@ -221,6 +221,9 @@ interface FrescoVitoConfig {
    */
   fun enablePrefetchTelemetry(): Boolean = false
 
+  /** Passes the data source's `origin` extra to the final-image listener when it names one. */
+  fun useResultOriginForFinalImage(): Boolean = false
+
   /**
    * Treats an unequal request as the image a drawable already loads when it returns true (see
    * [VitoImageRequestStabilizer]). Null, the default, keeps the equality check alone.

@@ -15,15 +15,19 @@ import android.os.Handler
 import android.os.Looper
 import com.facebook.common.references.CloseableReference
 import com.facebook.datasource.AbstractDataSource
+import com.facebook.drawee.backends.pipeline.info.ImageOrigin
 import com.facebook.fresco.vito.core.DefaultFrescoVitoConfig
 import com.facebook.fresco.vito.core.NopDrawable
 import com.facebook.fresco.vito.core.VitoImagePipeline
 import com.facebook.fresco.vito.core.VitoImageRequest
+import com.facebook.fresco.vito.listener.BaseImageListener
+import com.facebook.fresco.vito.listener.ImageListener
 import com.facebook.fresco.vito.options.ImageOptions
 import com.facebook.fresco.vito.source.ImageSourceProvider
 import com.facebook.imagepipeline.image.BaseCloseableImage
 import com.facebook.imagepipeline.image.CloseableImage
 import com.facebook.imagepipeline.image.CloseableStaticBitmap
+import com.facebook.imagepipeline.image.ImageInfo
 import com.facebook.imagepipeline.image.ImmutableQualityInfo
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executor
@@ -274,9 +278,79 @@ class FrescoDrawable2ImplTest {
     }
   }
 
+  @Test
+  fun testFinalImageOrigin_whenJoinedNetworkPrefetch_thenFlagDecidesTheFallback() {
+    val extras = mapOf<String, Any>("origin" to "network", "started_as_prefetch" to true)
+
+    assertThat(finalImageOrigins(useResultOrigin = false, extras = extras))
+        .containsExactly(ImageOrigin.UNKNOWN)
+    setup()
+    assertThat(finalImageOrigins(useResultOrigin = true, extras = extras))
+        .containsExactly(ImageOrigin.NETWORK)
+  }
+
+  @Test
+  fun testFinalImageOrigin_whenDiskExtraOrNothingToFallBackTo_thenListenerKeepsWhatItKnows() {
+    var flagReads = 0
+    assertThat(finalImageOrigins(useResultOrigin = true, extras = mapOf("origin" to "disk")))
+        .containsExactly(ImageOrigin.DISK)
+    setup()
+    assertThat(
+        finalImageOrigins(useResultOrigin = true, extras = null, onFlagRead = { flagReads++ }),
+    )
+        .containsExactly(ImageOrigin.UNKNOWN)
+    setup()
+    assertThat(
+        finalImageOrigins(
+            useResultOrigin = true,
+            extras = mapOf("origin" to "network"),
+            producerName = "DiskCacheProducer",
+            onFlagRead = { flagReads++ },
+        ),
+    )
+        .containsExactly(ImageOrigin.DISK)
+    assertThat(flagReads).isEqualTo(0)
+  }
+
+  private fun finalImageOrigins(
+      useResultOrigin: Boolean,
+      extras: Map<String, Any>?,
+      producerName: String? = null,
+      onFlagRead: () -> Unit = {},
+  ): List<Int> {
+    val origins = mutableListOf<Int>()
+    val listener =
+        object : BaseImageListener() {
+          override fun onFinalImageSet(
+              id: Long,
+              imageOrigin: Int,
+              imageInfo: ImageInfo?,
+              drawable: Drawable?,
+          ) {
+            origins.add(imageOrigin)
+          }
+        }
+    withImageRequest(
+        useResultOriginForFinalImage = {
+          onFlagRead()
+          useResultOrigin
+        },
+        listener = listener,
+    ) { _, _, dataSource ->
+      producerName?.let {
+        frescoDrawable.imageOriginListener.onUltimateProducerReached("id", it, true)
+      }
+      assertThat(dataSource.complete(closeableReference, extras)).isTrue()
+      shadowOf(Looper.getMainLooper()).runToEndOfTasks()
+    }
+    return origins
+  }
+
   private fun withImageRequest(
       preservePendingRelease: Boolean = true,
       enablePrepareToDrawOnFetch: Boolean = false,
+      useResultOriginForFinalImage: () -> Boolean = { false },
+      listener: ImageListener? = null,
       cachedImage: CloseableReference<CloseableImage>? = null,
       test: (FrescoController2Impl, VitoImageRequest, TestImageDataSource) -> Unit,
   ) {
@@ -295,6 +369,8 @@ class FrescoDrawable2ImplTest {
               override fun preservePendingReleaseOnImageUpdate(): Boolean = preservePendingRelease
 
               override fun enablePrepareToDrawOnFetch(): Boolean = enablePrepareToDrawOnFetch
+
+              override fun useResultOriginForFinalImage(): Boolean = useResultOriginForFinalImage()
             },
         hierarcher = mock(),
         lightweightBackgroundThreadExecutor = Executor { it.run() },
@@ -314,7 +390,7 @@ class FrescoDrawable2ImplTest {
         finalImageCacheKey = null,
     )
     try {
-      assertThat(fetch(controller, request)).isEqualTo(cachedImage != null)
+      assertThat(fetch(controller, request, listener)).isEqualTo(cachedImage != null)
       if (cachedImage == null) {
         assertThat(frescoDrawable.imageReference).isNull()
       }
@@ -330,20 +406,26 @@ class FrescoDrawable2ImplTest {
     }
   }
 
-  private fun fetch(controller: FrescoController2Impl, request: VitoImageRequest): Boolean =
+  private fun fetch(
+      controller: FrescoController2Impl,
+      request: VitoImageRequest,
+      listener: ImageListener? = null,
+  ): Boolean =
       controller.fetch(
           drawable = frescoDrawable,
           imageRequest = request,
           callerContext = "FrescoDrawable2ImplTest",
           contextChain = null,
-          listener = null,
+          listener = listener,
           onFadeListener = null,
           viewportDimensions = null,
       )
 
   private class TestImageDataSource : AbstractDataSource<CloseableReference<CloseableImage>>() {
-    fun complete(ref: CloseableReference<CloseableImage>): Boolean =
-        setResult(ref.clone(), true, null)
+    fun complete(
+        ref: CloseableReference<CloseableImage>,
+        extras: Map<String, Any>? = null,
+    ): Boolean = setResult(ref.clone(), true, extras)
 
     override fun getResult(): CloseableReference<CloseableImage>? =
         CloseableReference.cloneOrNull(super.getResult())

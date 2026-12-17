@@ -13,7 +13,6 @@ import android.os.Looper
 import com.facebook.common.references.CloseableReference
 import com.facebook.datasource.DataSource
 import com.facebook.datasource.DataSubscriber
-import com.facebook.drawee.backends.pipeline.info.ImageOrigin
 import com.facebook.fresco.ui.common.ControllerListener2
 import com.facebook.fresco.vito.core.VitoImageRequest
 import com.facebook.fresco.vito.options.ImageOptions
@@ -56,7 +55,7 @@ class BitmapPreparingImageFetchSubscriber(
     val image = result.get()
     val isFinished = dataSource.isFinished
     val isFinalResult = notifyFinalResult(dataSource)
-    val origin = originFromExtras(dataSource)
+    val origin = imageOriginFromExtras(dataSource.extras)
     val extras = drawable.obtainExtras(dataSource, result)
 
     val pendingResult = AtomicReference<CloseableReference<CloseableImage>?>(result)
@@ -274,16 +273,4 @@ class BitmapPreparingImageFetchSubscriber(
   private fun notifyFinalResult(
       dataSource: DataSource<CloseableReference<CloseableImage>>,
   ): Boolean = dataSource.isFinished || dataSource.hasMultipleResults()
-
-  private fun originFromExtras(dataSource: DataSource<CloseableReference<CloseableImage>>): Int {
-    return when (dataSource.extras?.get("origin") as? String) {
-      "network" -> ImageOrigin.NETWORK
-      "disk" -> ImageOrigin.DISK
-      "memory_encoded" -> ImageOrigin.MEMORY_ENCODED
-      "memory_bitmap" -> ImageOrigin.MEMORY_BITMAP
-      "memory_bitmap_shortcut" -> ImageOrigin.MEMORY_BITMAP_SHORTCUT
-      "local" -> ImageOrigin.LOCAL
-      else -> ImageOrigin.UNKNOWN
-    }
-  }
 }

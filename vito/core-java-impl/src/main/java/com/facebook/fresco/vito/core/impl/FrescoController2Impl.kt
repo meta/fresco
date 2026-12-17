@@ -432,10 +432,22 @@ open class FrescoController2Impl(
     val imageInfo = image?.get()?.imageInfo
     image?.let { drawable.internalListener.onImageSet(it, drawable.viewportDimensions) }
     if (!isIntermediateImage && notifyFinalResult(dataSource)) {
+      val rawOrigin =
+          if (drawable.imageOrigin == ImageOrigin.UNKNOWN) {
+            extras.datasourceExtras?.get(HasExtraData.KEY_ORIGIN) as? String
+          } else {
+            null
+          }
+      val finalOrigin =
+          if (rawOrigin != null && config.useResultOriginForFinalImage()) {
+            imageOriginFromString(rawOrigin)
+          } else {
+            drawable.imageOrigin
+          }
       drawable.internalListener.onFinalImageSet(
           drawable.imageId,
           imageRequest,
-          drawable.imageOrigin,
+          finalOrigin,
           imageInfo,
           extras,
           actualDrawable,
