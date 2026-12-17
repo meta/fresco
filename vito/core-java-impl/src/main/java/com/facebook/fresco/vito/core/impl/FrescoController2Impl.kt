@@ -143,6 +143,12 @@ open class FrescoController2Impl(
     ) {
       drawable.cancelReleaseNextFrame()
       drawable.cancelReleaseDelayed()
+      drawable.internalListener.onRebindLocalVitoImageRequestListener(
+          vitoImageRequestListener,
+          drawable.imageId,
+          drawable.imageRequest,
+          drawable.hasImage(),
+      )
       if (retriggerListeners) {
         val submitExtras = obtainExtras(null, null, drawable, imageRequest)
         drawable.internalListener.onSubmit(

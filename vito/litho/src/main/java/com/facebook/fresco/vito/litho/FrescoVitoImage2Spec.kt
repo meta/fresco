@@ -27,7 +27,9 @@ import com.facebook.fresco.urimod.NoPrefetchInOnPrepareStrategy
 import com.facebook.fresco.urimod.SmartFetchStrategy
 import com.facebook.fresco.vito.core.FrescoDrawableInterface
 import com.facebook.fresco.vito.core.ReleaseStrategy.Companion.release
+import com.facebook.fresco.vito.core.VitoImageBindingListener
 import com.facebook.fresco.vito.core.VitoImageRequest
+import com.facebook.fresco.vito.core.VitoImageRequestListener
 import com.facebook.fresco.vito.listener.ImageListener
 import com.facebook.fresco.vito.options.ImageOptions
 import com.facebook.fresco.vito.provider.FrescoVitoProvider
@@ -240,6 +242,7 @@ object FrescoVitoImage2Spec {
       c: ComponentContext,
       frescoDrawable: FrescoDrawableInterface,
       @Prop(optional = true) imageListener: ImageListener?,
+      @Prop(optional = true) vitoImageRequestListener: VitoImageRequestListener?,
       @Prop(optional = true) callerContext: Any?,
       @Prop(optional = true) onFadeListener: OnFadeListener?,
       @Prop(optional = true) mutateDrawables: Boolean,
@@ -310,6 +313,7 @@ object FrescoVitoImage2Spec {
               callerContext = callerContext,
               contextChain = contextChain,
               listener = imageListener,
+              vitoImageRequestListener = vitoImageRequestListener,
               onFadeListener = onFadeListener,
               viewportDimensions = viewportDimensions,
           )
@@ -327,6 +331,7 @@ object FrescoVitoImage2Spec {
       c: ComponentContext,
       frescoDrawable: FrescoDrawableInterface,
       @Prop(optional = true) imageListener: ImageListener?,
+      @Prop(optional = true) vitoImageRequestListener: VitoImageRequestListener?,
       @Prop(optional = true) onFadeListener: OnFadeListener?,
       @Prop(optional = true) callerContext: Any?,
       @Prop(optional = true) forceReloadImageIfAlreadySet: Boolean?,
@@ -363,6 +368,7 @@ object FrescoVitoImage2Spec {
               callerContext = callerContext,
               contextChain = contextChain,
               listener = imageListener,
+              vitoImageRequestListener = vitoImageRequestListener,
               onFadeListener = onFadeListener,
               viewportDimensions = viewportDimensions,
           )
@@ -372,6 +378,7 @@ object FrescoVitoImage2Spec {
       prefetchDataSource?.close()
       prefetchDataSourceFromBoundsDefined?.close()
     }
+    (vitoImageRequestListener as? VitoImageBindingListener)?.onBind(frescoDrawable.imageId)
     // Listen for alpha changes to cancel image request when transparent
     if (alphaDynamicValue != null) {
       val listener =
@@ -392,11 +399,13 @@ object FrescoVitoImage2Spec {
   fun onUnbind(
       c: ComponentContext,
       frescoDrawable: FrescoDrawableInterface,
+      @Prop(optional = true) vitoImageRequestListener: VitoImageRequestListener?,
       @Prop(optional = true) alphaDynamicValue: DynamicValue<Float>?,
       @FromPrepare prefetchDataSource: DataSource<Void?>?,
       @FromBoundsDefined prefetchDataSourceFromBoundsDefined: DataSource<Void?>?,
       @State frescoDrawableRef: Ref<OnDetachedHolder?>?,
   ) {
+    (vitoImageRequestListener as? VitoImageBindingListener)?.onUnbind()
     // Detach alpha listener
     if (alphaDynamicValue != null) {
       frescoDrawableRef?.value?.alphaListener?.let { alphaDynamicValue.detach(it) }
@@ -469,12 +478,14 @@ object FrescoVitoImage2Spec {
       @Prop(optional = true) imageOptions: Diff<ImageOptions>,
       @Prop(optional = true, resType = ResType.FLOAT) imageAspectRatio: Diff<Float>,
       @Prop(optional = true) imageListener: Diff<ImageListener>,
+      @Prop(optional = true) vitoImageRequestListener: Diff<VitoImageRequestListener>,
   ): Boolean =
       !ObjectsCompat.equals(uri.previous, uri.next) ||
           !ObjectsCompat.equals(imageSource.previous, imageSource.next) ||
           !ObjectsCompat.equals(imageOptions.previous, imageOptions.next) ||
           !ObjectsCompat.equals(imageAspectRatio.previous, imageAspectRatio.next) ||
-          !ObjectsCompat.equals(imageListener.previous, imageListener.next)
+          !ObjectsCompat.equals(imageListener.previous, imageListener.next) ||
+          !ObjectsCompat.equals(vitoImageRequestListener.previous, vitoImageRequestListener.next)
 
   @JvmStatic
   @OnPopulateAccessibilityNode

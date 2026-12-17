@@ -174,6 +174,12 @@ class KFrescoController(
               }
       ) {
         ImageReleaseScheduler.cancelAllReleasing(drawable)
+        drawable.listenerManager.onRebindLocalVitoImageRequestListener(
+            vitoImageRequestListener,
+            drawable.imageId,
+            drawable.imageRequest,
+            drawable.hasImage(),
+        )
         if (retriggerListeners && drawable.hasImage()) {
           val closeableImage =
               (drawable.closeable as? CloseableReference<*>)?.get() as? CloseableImage

@@ -12,6 +12,20 @@ import com.facebook.drawee.backends.pipeline.info.ImageOrigin
 import com.facebook.fresco.ui.common.ControllerListener2.Extras
 import com.facebook.imagepipeline.image.ImageInfo
 
+/** Opt-in listener for a final image reused by a new bind, rather than fetched again. */
+interface VitoImageReattachListener : VitoImageRequestListener {
+  fun onImageReattached(id: Long, imageRequest: VitoImageRequest, dimensions: ImageDimensions?)
+
+  class ImageDimensions(val width: Int, val height: Int, val sizeInBytes: Int)
+}
+
+/** Optional lifecycle for a local request listener owned by a mounted image. */
+interface VitoImageBindingListener : VitoImageReattachListener {
+  fun onBind(imageId: Long)
+
+  fun onUnbind()
+}
+
 /** Interface for an image status listener. */
 interface VitoImageRequestListener {
 

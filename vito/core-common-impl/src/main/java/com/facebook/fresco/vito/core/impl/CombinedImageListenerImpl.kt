@@ -19,6 +19,7 @@ import com.facebook.fresco.ui.common.ImagePerfNotifierHolder
 import com.facebook.fresco.ui.common.VitoUtils
 import com.facebook.fresco.vito.core.CombinedImageListener
 import com.facebook.fresco.vito.core.ImagePerfLoggingListener
+import com.facebook.fresco.vito.core.VitoImageReattachListener
 import com.facebook.fresco.vito.core.VitoImageRequest
 import com.facebook.fresco.vito.core.VitoImageRequestListener
 import com.facebook.fresco.vito.listener.ImageListener
@@ -30,6 +31,8 @@ import java.io.IOException
 class CombinedImageListenerImpl : CombinedImageListener {
 
   private var localVitoImageRequestListener: VitoImageRequestListener? = null
+  private var finalImageId: Long? = null
+  private var finalImageDimensions: VitoImageReattachListener.ImageDimensions? = null
   private var vitoImageRequestListener: VitoImageRequestListener? = null
   override var imageListener: ImageListener? = null
   private var controllerListener2: ControllerListener2<ImageInfo>? =
@@ -45,6 +48,33 @@ class CombinedImageListenerImpl : CombinedImageListener {
       vitoImageRequestListener: VitoImageRequestListener?,
   ) {
     this.localVitoImageRequestListener = vitoImageRequestListener
+  }
+
+  override fun onRebindLocalVitoImageRequestListener(
+      listener: VitoImageRequestListener?,
+      id: Long,
+      retainedRequest: VitoImageRequest?,
+      hasImage: Boolean,
+  ) {
+    if (
+        localVitoImageRequestListener is VitoImageReattachListener ||
+            listener is VitoImageReattachListener
+    ) {
+      localVitoImageRequestListener = listener
+      if (
+          listener is VitoImageReattachListener &&
+              hasImage &&
+              retainedRequest != null &&
+              finalImageId == id
+      ) {
+        listener.onImageReattached(id, retainedRequest, finalImageDimensions)
+      }
+    }
+  }
+
+  private fun forgetFinalImage() {
+    finalImageId = null
+    finalImageDimensions = null
   }
 
   override fun setControllerListener2(controllerListener2: ControllerListener2<ImageInfo>?) {
@@ -79,6 +109,7 @@ class CombinedImageListenerImpl : CombinedImageListener {
       callerContext: Any?,
       extras: Extras?,
   ) {
+    forgetFinalImage()
     vitoImageRequestListener?.onSubmit(id, imageRequest, callerContext, extras)
     localVitoImageRequestListener?.onSubmit(id, imageRequest, callerContext, extras)
     imageListener?.onSubmit(id, callerContext)
@@ -109,6 +140,12 @@ class CombinedImageListenerImpl : CombinedImageListener {
         extras,
         drawable,
     )
+    if (localVitoImageRequestListener is VitoImageReattachListener) {
+      finalImageId = id
+      finalImageDimensions = imageInfo?.let {
+        VitoImageReattachListener.ImageDimensions(it.width, it.height, it.sizeInBytes)
+      }
+    }
     localVitoImageRequestListener?.onFinalImageSet(
         id,
         imageRequest,
@@ -128,6 +165,7 @@ class CombinedImageListenerImpl : CombinedImageListener {
       imageRequest: VitoImageRequest,
       imageInfo: ImageInfo?,
   ) {
+    forgetFinalImage()
     vitoImageRequestListener?.onIntermediateImageSet(id, imageRequest, imageInfo)
     localVitoImageRequestListener?.onIntermediateImageSet(id, imageRequest, imageInfo)
     imageListener?.onIntermediateImageSet(id, imageInfo)
@@ -156,6 +194,7 @@ class CombinedImageListenerImpl : CombinedImageListener {
       throwable: Throwable?,
       extras: Extras?,
   ) {
+    forgetFinalImage()
     vitoImageRequestListener?.onFailure(id, imageRequest, error, throwable, extras)
     localVitoImageRequestListener?.onFailure(id, imageRequest, error, throwable, extras)
     imageListener?.onFailure(id, error, throwable)
@@ -186,6 +225,7 @@ class CombinedImageListenerImpl : CombinedImageListener {
       resetLocalImagePerfStateListener: Boolean,
       resetControllerListener2: Boolean,
   ) {
+    forgetFinalImage()
     try {
       imageListener = null
       (imagePerfLoggingListener as? Closeable)?.close()

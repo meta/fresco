@@ -20,6 +20,14 @@ interface CombinedImageListener : VitoImageRequestListener {
 
   fun setLocalVitoImageRequestListener(vitoImageRequestListener: VitoImageRequestListener?)
 
+  /** Moves reattach observation to the new binding without replaying image/perf callbacks. */
+  fun onRebindLocalVitoImageRequestListener(
+      listener: VitoImageRequestListener?,
+      id: Long,
+      retainedRequest: VitoImageRequest?,
+      hasImage: Boolean,
+  )
+
   fun setControllerListener2(controllerListener2: ControllerListener2<ImageInfo>?)
 
   var imageListener: ImageListener?

@@ -33,6 +33,7 @@ import com.facebook.fresco.vito.core.FrescoDrawableInterface
 import com.facebook.fresco.vito.core.ImagePerfLoggingListener
 import com.facebook.fresco.vito.core.VitoImagePerfListener
 import com.facebook.fresco.vito.core.VitoImagePipeline
+import com.facebook.fresco.vito.core.VitoImageReattachListener
 import com.facebook.fresco.vito.core.VitoImageRequest
 import com.facebook.fresco.vito.core.VitoImageRequestListener
 import com.facebook.fresco.vito.listener.BaseImageListener
@@ -40,6 +41,7 @@ import com.facebook.fresco.vito.options.ImageOptions
 import com.facebook.fresco.vito.source.ImageSourceProvider
 import com.facebook.imagepipeline.image.CloseableImage
 import com.facebook.imagepipeline.image.ImageInfo
+import com.facebook.imagepipeline.request.ImageRequest
 import java.util.concurrent.Executor
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.After
@@ -88,6 +90,57 @@ class FrescoController2ImplReplacedRequestTest {
     dataSources.forEach { it.close() }
     images.forEach { it.close() }
     mainLooper.runToEndOfTasks()
+  }
+
+  @Test
+  fun testSameFinalImageRebindRestoresAttributionOnlyForCurrentListener() {
+    val controller = createController(fixEnabled = false)
+    val original = ReattachListener()
+    val finalRequest = request(URI_A, finalImageRequest = ImageRequest.fromUri(URI_A))
+    fetch(controller, finalRequest, "A", original)
+    assertThat(dataSources.single().complete(newImage())).isTrue()
+    mainLooper.runToEndOfTasks()
+    controller.releaseNextFrame(drawable)
+    assertThat(original.releases).isEqualTo(1)
+    events.clear()
+
+    fetch(controller, finalRequest, "A", original)
+    mainLooper.runToEndOfTasks()
+    assertThat(original.reattachedUris).containsExactly(URI_A)
+    assertThat(dataSources).hasSize(1)
+    assertThat(events).isEmpty()
+    assertThat(drawable.hasImage()).isTrue()
+
+    val replacement = ReattachListener()
+    val equivalentRequest = request(URI_A, finalImageRequest = ImageRequest.fromUri(URI_B))
+    controller.releaseNextFrame(drawable)
+    fetch(controller, equivalentRequest, "A", replacement)
+    mainLooper.runToEndOfTasks()
+    assertThat(replacement.reattachedUris).containsExactly(URI_A)
+    assertThat(original.reattachedUris).containsExactly(URI_A)
+    assertThat(dataSources).hasSize(1)
+
+    controller.releaseImmediately(drawable)
+    fetch(controller, finalRequest, "A", replacement)
+    assertThat(dataSources).hasSize(2)
+    assertThat(replacement.reattachedUris).containsExactly(URI_A)
+  }
+
+  private class ReattachListener : BaseVitoImageRequestListener(), VitoImageReattachListener {
+    val reattachedUris = mutableListOf<String>()
+    var releases = 0
+
+    override fun onRelease(id: Long, imageRequest: VitoImageRequest, extras: Extras?) {
+      releases++
+    }
+
+    override fun onImageReattached(
+        id: Long,
+        imageRequest: VitoImageRequest,
+        dimensions: VitoImageReattachListener.ImageDimensions?,
+    ) {
+      reattachedUris.add(requireNotNull(imageRequest.finalImageRequest?.sourceUri).toString())
+    }
   }
 
   @Test
@@ -693,11 +746,12 @@ class FrescoController2ImplReplacedRequestTest {
   private fun request(
       uri: String,
       imageOptions: ImageOptions = ImageOptions.defaults(),
+      finalImageRequest: ImageRequest? = null,
   ): VitoImageRequest = VitoImageRequest(
       resources = Resources.getSystem(),
       imageSource = ImageSourceProvider.forUri(Uri.parse(uri)),
       imageOptions = imageOptions,
-      finalImageRequest = null,
+      finalImageRequest = finalImageRequest,
       finalImageCacheKey = null,
   )
 
