@@ -9,8 +9,10 @@ package com.facebook.imagepipeline.decoder;
 
 import com.facebook.imagepipeline.image.QualityInfo;
 import com.facebook.imagepipeline.request.ImageRequest;
+import com.facebook.infer.annotation.Nullsafe;
 
 /** Progressive JPEG config. */
+@Nullsafe(Nullsafe.Mode.LOCAL)
 public interface ProgressiveJpegConfig {
 
   /** Default minimum time between partial results, in milliseconds. */
