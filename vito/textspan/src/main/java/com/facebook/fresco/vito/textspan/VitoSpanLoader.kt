@@ -80,7 +80,7 @@ object VitoSpanLoader {
           )
     }
     target.imageFetchCommand = fetchCommand
-    fetchCommand()
+    @Suppress("UNUSED_VARIABLE") val ignored = fetchCommand()
   }
 
   /**
@@ -173,7 +173,9 @@ object VitoSpanLoader {
   class VitoAttachDetachListener(val vitoSpan: VitoSpan) : AttachDetachListener {
     override fun onAttachToView(view: View) {
       vitoSpan.parentView = view
-      vitoSpan.imageFetchCommand?.let { it() }
+      vitoSpan.imageFetchCommand?.let {
+        @Suppress("UNUSED_VARIABLE") val ignored = it()
+      }
     }
 
     override fun onDetachFromView(view: View) {

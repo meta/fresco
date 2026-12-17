@@ -251,7 +251,8 @@ class LiveEditorUiUtils(
             ) {
               if (position > 0) {
                 liveEditor?.editOptions(context) {
-                  entry.updateFunction(it, entry.data[position - 1].second)
+                  @Suppress("UNUSED_VARIABLE")
+                  val ignored = entry.updateFunction(it, entry.data[position - 1].second)
                 }
               }
             }

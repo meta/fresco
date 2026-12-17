@@ -35,7 +35,7 @@ class DeferredFetchVitoSpan(
   /** Starts the request now, unless it has already started. */
   fun startFetchIfPending() {
     if (isFetchPending) {
-      imageFetchCommand?.invoke()
+      @Suppress("UNUSED_VARIABLE") val ignored = imageFetchCommand?.invoke()
     }
   }
 
@@ -52,7 +52,7 @@ class DeferredFetchVitoSpan(
   ) {
     // Litho also draws text off the main thread to warm its glyphs; such a draw starts nothing.
     if (isFetchPending && Looper.myLooper() == Looper.getMainLooper()) {
-      imageFetchCommand?.invoke()
+      @Suppress("UNUSED_VARIABLE") val ignored = imageFetchCommand?.invoke()
     }
     super.draw(canvas, text, start, end, x, top, y, bottom, paint)
   }

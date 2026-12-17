@@ -36,7 +36,7 @@ data class DrawableResImageSource(val resId: Int) : ImageSource {
     if (isPrefetchEnabled) {
       createPrefetchDrawable(resources)
     }
-    customPrefetchFunction?.invoke(resources, resId)
+    @Suppress("UNUSED_VARIABLE") val ignored = customPrefetchFunction?.invoke(resources, resId)
   }
 
   fun createDrawable(resources: Resources): Drawable {
