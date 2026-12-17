@@ -173,7 +173,7 @@ class ImagePipelineExperiments private constructor(builder: Builder) {
 
     @JvmField var platformDecoderOptions = PlatformDecoderOptions()
 
-    @JvmField var isBinaryXmlEnabled = false
+    @JvmField var isBinaryXmlEnabled = true
 
     @JvmField var loadThumbnailFromContentResolverFirst = false
     @JvmField var loadThumbnailFromContentResolverForContentUriOnly = false
