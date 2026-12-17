@@ -18,6 +18,7 @@ import com.facebook.common.callercontext.ContextChain
 import com.facebook.common.references.CloseableReference
 import com.facebook.datasource.AbstractDataSource
 import com.facebook.datasource.DataSource
+import com.facebook.drawee.backends.pipeline.info.ImageOrigin
 import com.facebook.fresco.ui.common.ControllerListener2
 import com.facebook.fresco.ui.common.OnFadeListener
 import com.facebook.fresco.urimod.Dimensions
@@ -53,12 +54,17 @@ import org.robolectric.Shadows.shadowOf
 
 @RunWith(RobolectricTestRunner::class)
 class BitmapPreparingImageFetchSubscriberTest {
+  private companion object {
+    val JOINED_NETWORK_PREFETCH_EXTRAS = mapOf("origin" to "network", "muxPrefetched" to true)
+  }
+
   private val ui = QueuedExecutor()
   private val worker = QueuedExecutor()
   private val source = ImageDataSource()
   private val drawable = KFrescoVitoDrawable()
   private lateinit var requestListener: BaseVitoImageRequestListener
   private var finalCalls = 0
+  private var finalOrigin: Int? = null
   private var intermediateCalls = 0
   private var failureCalls = 0
   private var intermediateFailureCalls = 0
@@ -92,6 +98,7 @@ class BitmapPreparingImageFetchSubscriberTest {
           ) {
             assertThat(Looper.myLooper()).isSameAs(Looper.getMainLooper())
             finalCalls++
+            finalOrigin = imageOrigin
             finalCallbackException?.let { throw it }
           }
 
@@ -719,19 +726,20 @@ class BitmapPreparingImageFetchSubscriberTest {
   @Test
   fun controllerGateOffUsesOriginalUiDeliveryWithoutPreparation() {
     fetchThroughController(background = false)
-    source.emit(bitmapImage(), true)
+    source.emit(bitmapImage(), true, JOINED_NETWORK_PREFETCH_EXTRAS)
 
     ui.runNext()
 
     assertThat(drawable.hasImage()).isTrue()
     assertThat(finalCalls).isEqualTo(1)
+    assertThat(finalOrigin).isEqualTo(ImageOrigin.NETWORK)
     assertThat(worker.tasks).isEmpty()
   }
 
   @Test
   fun controllerGateOnPreparesBeforeApplyingOnUi() {
     fetchThroughController(background = true)
-    source.emit(bitmapImage(), true)
+    source.emit(bitmapImage(), true, JOINED_NETWORK_PREFETCH_EXTRAS)
     ui.runNext()
     assertThat(drawable.hasImage()).isFalse()
     assertThat(finalCalls).isZero()
@@ -742,6 +750,7 @@ class BitmapPreparingImageFetchSubscriberTest {
 
     assertThat(drawable.hasImage()).isTrue()
     assertThat(finalCalls).isEqualTo(1)
+    assertThat(finalOrigin).isEqualTo(ImageOrigin.NETWORK)
   }
 
   private fun fetchThroughController(background: Boolean) {
@@ -840,8 +849,12 @@ class BitmapPreparingImageFetchSubscriberTest {
       CloseableReference.closeSafely(result)
     }
 
-    fun emit(image: CloseableImage, finished: Boolean) {
-      setResult(CloseableReference.of(image), finished, mapOf("origin" to "network"))
+    fun emit(
+        image: CloseableImage,
+        finished: Boolean,
+        extras: Map<String, Any> = mapOf("origin" to "network"),
+    ) {
+      setResult(CloseableReference.of(image), finished, extras)
     }
 
     fun fail() {
