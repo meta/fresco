@@ -7,6 +7,7 @@
 
 import com.facebook.fresco.buildsrc.Deps
 import com.facebook.fresco.buildsrc.GradleDeps
+import com.facebook.fresco.buildsrc.TestDeps
 
 apply plugin: 'com.android.library'
 
@@ -26,6 +27,12 @@ dependencies {
     implementation project(':memory-types:nativememory')
     implementation project(':memory-types:simple')
     implementation project(':ui-common')
+
+    testImplementation TestDeps.junit
+    testImplementation(TestDeps.robolectric) {
+        exclude group: 'commons-logging', module: 'commons-logging'
+        exclude group: 'org.apache.httpcomponents', module: 'httpclient'
+    }
 }
 
 android {
