@@ -10,9 +10,14 @@ package com.facebook.imagepipeline.producers
 import com.facebook.imagepipeline.common.Priority
 import com.facebook.imagepipeline.core.ImagePipelineConfig
 import com.facebook.imagepipeline.core.ImagePipelineExperiments
+import com.facebook.imagepipeline.instrumentation.FrescoInstrumenter
 import com.facebook.imagepipeline.request.ImageRequest
 import com.facebook.imagepipeline.testing.FakeClock
 import com.facebook.imagepipeline.testing.TestExecutorService
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -67,6 +72,79 @@ class ThreadHandoffProducerTest {
     Mockito.doReturn({ true }).`when`(imagePipelineExperiments).isCriticalThread
   }
 
+  @After
+  fun tearDown() {
+    FrescoInstrumenter.provide(null)
+  }
+
+  @Test
+  fun nullDecorationStillHandsOffWithoutConfig() {
+    setDecorator { null }
+    val context = contextWithoutConfig()
+    val producer = ThreadHandoffProducer(
+        inputProducer,
+        ExperimentalThreadHandoffProducerQueueImpl(testExecutorService),
+    )
+
+    producer.produceResults(consumer, context)
+
+    Mockito.verifyNoInteractions(inputProducer)
+    assertEquals(1, testExecutorService.pendingCount)
+    testExecutorService.runUntilIdle()
+    Mockito.verify(inputProducer).produceResults(consumer, context)
+  }
+
+  @Test
+  fun nullDecorationAllowsRemovingCancelledWorkWhilePaused() {
+    setDecorator { null }
+    val queue = threadHandoffProducer.threadHandoffProducerQueue
+    queue.startQueueing()
+    threadHandoffProducer.produceResults(consumer, producerContext)
+
+    producerContext.cancel()
+    queue.stopQueuing()
+
+    assertEquals(0, testExecutorService.pendingCount)
+    Mockito.verifyNoInteractions(inputProducer)
+    Mockito.verify(consumer).onCancellation()
+  }
+
+  @Test
+  fun nonNullDecorationRunsOnHandoff() {
+    var wrapperRan = false
+    setDecorator { original ->
+      Runnable {
+        wrapperRan = true
+        original.run()
+      }
+    }
+
+    threadHandoffProducer.produceResults(consumer, producerContext)
+
+    assertFalse(wrapperRan)
+    testExecutorService.runUntilIdle()
+    assertTrue(wrapperRan)
+    Mockito.verify(inputProducer).produceResults(consumer, producerContext)
+  }
+
+  private fun setDecorator(decorate: (Runnable) -> Runnable?) {
+    FrescoInstrumenter.provide(
+        object : FrescoInstrumenter.Instrumenter {
+          override val isTracing = true
+
+          override fun decorateRunnable(runnable: Runnable, tag: String) = decorate(runnable)
+
+          override fun onBeforeSubmitWork(tag: String) = null
+
+          override fun onBeginWork(token: Any, tag: String?) = null
+
+          override fun onEndWork(token: Any) = Unit
+
+          override fun markFailure(token: Any, th: Throwable) = Unit
+        },
+    )
+  }
+
   @Test
   fun testSuccess() {
     threadHandoffProducer.produceResults(consumer, producerContext)
@@ -79,19 +157,21 @@ class ThreadHandoffProducerTest {
     Mockito.verifyNoMoreInteractions(producerListener)
   }
 
+  private fun contextWithoutConfig() = SettableProducerContext(
+      imageRequest,
+      requestId,
+      producerListener,
+      null,
+      ImageRequest.RequestLevel.FULL_FETCH,
+      false,
+      false,
+      Priority.MEDIUM,
+      null,
+  )
+
   @Test
   fun contextWithoutConfigUsesHandoff() {
-    val context = SettableProducerContext(
-        imageRequest,
-        requestId,
-        producerListener,
-        null,
-        ImageRequest.RequestLevel.FULL_FETCH,
-        false,
-        false,
-        Priority.MEDIUM,
-        null,
-    )
+    val context = contextWithoutConfig()
 
     for (requestContext in listOf(context, object : ProducerContext by context {})) {
       threadHandoffProducer.produceResults(consumer, requestContext)
@@ -104,17 +184,7 @@ class ThreadHandoffProducerTest {
 
   @Test
   fun contextWithoutConfigCanCancelBeforeHandoff() {
-    val context = SettableProducerContext(
-        imageRequest,
-        requestId,
-        producerListener,
-        null,
-        ImageRequest.RequestLevel.FULL_FETCH,
-        false,
-        false,
-        Priority.MEDIUM,
-        null,
-    )
+    val context = contextWithoutConfig()
     threadHandoffProducer.produceResults(consumer, context)
     context.cancel()
     testExecutorService.runUntilIdle()

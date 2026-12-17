@@ -7,6 +7,9 @@
 
 package com.facebook.imagepipeline.producers;
 
+import com.facebook.infer.annotation.Nullsafe;
+
+@Nullsafe(Nullsafe.Mode.LOCAL)
 public interface ThreadHandoffProducerQueue {
 
   void addToQueueOrExecute(Runnable runnable);

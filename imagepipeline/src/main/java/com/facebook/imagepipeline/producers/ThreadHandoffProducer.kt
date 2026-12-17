@@ -50,7 +50,8 @@ class ThreadHandoffProducer<T>(
           },
       )
       threadHandoffProducerQueue.addToQueueOrExecute(
-          FrescoInstrumenter.decorateRunnable(statefulRunnable, getInstrumentationTag(context)),
+          FrescoInstrumenter.decorateRunnable(statefulRunnable, getInstrumentationTag(context))
+              ?: statefulRunnable,
       )
     }
   }
