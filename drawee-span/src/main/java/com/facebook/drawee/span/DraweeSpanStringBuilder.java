@@ -282,7 +282,31 @@ public class DraweeSpanStringBuilder extends SpannableStringBuilder
     }
   }
 
-  private class DrawableCallback implements Drawable.Callback {
+  /**
+   * The view or drawable a span's image is currently drawn into, for tools that find an image's
+   * host from its callback (such as a debug overlay's tap handling). Implemented by the callback
+   * this builder sets on its span drawables. At most one of the two is non-null. Query it on the
+   * main thread when needed and do not keep the result: binding changes as the text is mounted.
+   */
+  public interface BoundHost {
+    @Nullable
+    View getBoundView();
+
+    @Nullable
+    Drawable getBoundDrawable();
+  }
+
+  private class DrawableCallback implements Drawable.Callback, BoundHost {
+
+    @Override
+    public @Nullable View getBoundView() {
+      return mBoundView;
+    }
+
+    @Override
+    public @Nullable Drawable getBoundDrawable() {
+      return mBoundDrawable;
+    }
 
     @Override
     public void invalidateDrawable(Drawable who) {

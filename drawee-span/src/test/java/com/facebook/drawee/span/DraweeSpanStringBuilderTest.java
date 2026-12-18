@@ -157,6 +157,32 @@ public class DraweeSpanStringBuilderTest {
   }
 
   @Test
+  public void testSpanDrawableCallback_namesTheViewOrDrawableTheBuilderIsBoundTo() {
+    KFrescoVitoDrawable image = new KFrescoVitoDrawable();
+    when(mVitoSpanLoader.createDrawable()).thenReturn(image);
+    // Not the spy: the callback belongs to the builder that created it.
+    DraweeSpanStringBuilder builder = new DraweeSpanStringBuilder(TEXT);
+    addDraweeSpan(builder, mContext, mVitoSpanLoader, mImageSource, mImageOptions, 3, 1);
+    assertThat(image.getCallback()).isInstanceOf(DraweeSpanStringBuilder.BoundHost.class);
+    DraweeSpanStringBuilder.BoundHost host =
+        (DraweeSpanStringBuilder.BoundHost) image.getCallback();
+    assertThat(host.getBoundView()).isNull();
+    assertThat(host.getBoundDrawable()).isNull();
+
+    builder.bindToView(mView);
+    assertThat(host.getBoundView()).isSameAs(mView);
+    assertThat(host.getBoundDrawable()).isNull();
+
+    builder.bindToDrawable(mTopLevelDrawable);
+    assertThat(host.getBoundView()).isNull();
+    assertThat(host.getBoundDrawable()).isSameAs(mTopLevelDrawable);
+
+    builder.unbindFromDrawable(mTopLevelDrawable);
+    assertThat(host.getBoundView()).isNull();
+    assertThat(host.getBoundDrawable()).isNull();
+  }
+
+  @Test
   public void testDeferredFetchSpanAddedWithoutFetching() {
     DraweeSpanStringBuilder builder = new DraweeSpanStringBuilder(TEXT);
 
