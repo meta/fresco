@@ -135,6 +135,7 @@ object VitoViewImpl2 {
           Runnable {
             val t = targetWeakRef.get() ?: return@Runnable
             releaseUnlessKept(frescoDrawable, imageRequest)
+            labelForNewRequest(frescoDrawable, uiFramework)
             FrescoVitoProvider.getController()
                 .fetch(
                     drawable = frescoDrawable,
@@ -150,6 +151,7 @@ object VitoViewImpl2 {
         } else {
           Runnable {
             releaseUnlessKept(frescoDrawable, imageRequest)
+            labelForNewRequest(frescoDrawable, uiFramework)
             FrescoVitoProvider.getController()
                 .fetch(
                     drawable = frescoDrawable,
@@ -243,6 +245,19 @@ object VitoViewImpl2 {
             is FrescoDrawableInterface -> current
             else -> createDrawable(uiFramework).also { target.setBackground(it as Drawable) }
           }
+    }
+  }
+
+  /**
+   * A drawable already on the view may come from a bare `createDrawable()` call, which leaves its
+   * [FrescoDrawableInterface.uiFramework] null. It takes the framework of the call that shows it,
+   * but only when a new request is about to start on it (it holds none), so a request it still
+   * holds, which is released or kept, keeps the label it was loaded with to its end. A framework it
+   * already has is kept.
+   */
+  private fun labelForNewRequest(drawable: FrescoDrawableInterface, uiFramework: String) {
+    if (drawable.uiFramework == null && drawable.imageRequest == null) {
+      drawable.uiFramework = uiFramework
     }
   }
 

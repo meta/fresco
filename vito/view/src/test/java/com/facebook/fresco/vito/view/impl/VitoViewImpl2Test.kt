@@ -477,6 +477,149 @@ class VitoViewImpl2Test {
         .isSameAs(originalRunnable)
   }
 
+  @Test
+  fun testShow_whenImageViewHoldsDrawableWithoutUiFramework_thenDrawableTakesCallersFramework() {
+    val preset = TestFrescoDrawableImpl()
+    imageView.setImageDrawable(preset)
+
+    VitoViewImpl2.show(mockImageRequest, null, null, null, imageView)
+    attachListener.onViewAttachedToWindow(imageView) // the fetch, which starts the new request
+
+    assertThat(preset.uiFramework).isEqualTo("view")
+  }
+
+  @Test
+  fun testShow_whenImageViewHoldsDrawableWithoutUiFramework_thenExplicitFrameworkIsTaken() {
+    val preset = TestFrescoDrawableImpl()
+    imageView.setImageDrawable(preset)
+
+    VitoViewImpl2.show(mockImageRequest, null, null, null, imageView, null, "compose")
+    attachListener.onViewAttachedToWindow(imageView)
+
+    assertThat(preset.uiFramework).isEqualTo("compose")
+  }
+
+  @Test
+  fun testShow_whenPlainViewBackgroundHoldsDrawableWithoutUiFramework_thenDrawableTakesFramework() {
+    val view = View(activityController.get())
+    val preset = TestFrescoDrawableImpl()
+    view.background = preset
+
+    VitoViewImpl2.show(mockImageRequest, null, null, null, view)
+    attachListener.onViewAttachedToWindow(view)
+
+    assertThat(preset.uiFramework).isEqualTo("view")
+  }
+
+  @Test
+  fun testShow_whenHeldDrawableAlreadyHasUiFramework_thenItIsKept() {
+    val imagePreset = TestFrescoDrawableImpl().apply { uiFramework = "litho" }
+    imageView.setImageDrawable(imagePreset)
+    val view = View(activityController.get())
+    val backgroundPreset = TestFrescoDrawableImpl().apply { uiFramework = "rendercore" }
+    view.background = backgroundPreset
+
+    VitoViewImpl2.show(mockImageRequest, null, null, null, imageView, null, "compose")
+    VitoViewImpl2.show(mockImageRequest, null, null, null, view)
+    attachListener.onViewAttachedToWindow(imageView)
+    attachListener.onViewAttachedToWindow(view)
+
+    assertThat(imagePreset.uiFramework).isEqualTo("litho")
+    assertThat(backgroundPreset.uiFramework).isEqualTo("rendercore")
+  }
+
+  @Test
+  fun testShow_whenViewHasNoFrescoDrawable_thenDrawableIsCreatedWithDefaultViewFramework() {
+    VitoViewImpl2.show(mockImageRequest, null, null, null, imageView)
+
+    verify(mockController).createDrawable<TestFrescoDrawableImpl>("view")
+  }
+
+  @Test
+  fun testShow_whenViewHasNoFrescoDrawable_thenDrawableIsCreatedWithCallersFramework() {
+    VitoViewImpl2.show(mockImageRequest, null, null, null, imageView, null, "compose")
+
+    verify(mockController).createDrawable<TestFrescoDrawableImpl>("compose")
+    assertThat(imageView.drawable).isSameAs(testDrawable)
+  }
+
+  @Test
+  fun testShow_whenHeldDrawableIsReleasedOfAnOldRequest_thenTheOldRequestKeepsItsLabelToItsRelease() {
+    val oldRequest = mock<VitoImageRequest>()
+    val preset = TestFrescoDrawableImpl().apply { imageRequest = oldRequest }
+    imageView.setImageDrawable(preset)
+    val labelsAtRelease = ArrayList<String?>()
+    whenever(mockController.releaseImmediately(preset)).thenAnswer {
+      labelsAtRelease.add(preset.uiFramework)
+      preset.imageRequest = null // as the real controllers' release does
+    }
+
+    VitoViewImpl2.show(mockImageRequest, null, null, null, imageView)
+    attachListener.onViewAttachedToWindow(imageView)
+
+    assertThat(labelsAtRelease).containsExactly(null)
+    assertThat(preset.uiFramework).isEqualTo("view")
+  }
+
+  @Test
+  fun testShow_whenTheOldRequestIsReleasedOnlyAtFetch_thenItIsLabelledAfterThatRelease() {
+    val oldRequest = mock<VitoImageRequest>()
+    val preset = TestFrescoDrawableImpl().apply { imageRequest = oldRequest }
+    imageView.setImageDrawable(preset)
+    // Kept at show(), no longer keepable at fetch (e.g. its load failed in between).
+    whenever(mockController.keepsCurrentRequest(preset, mockImageRequest)).thenReturn(true, false)
+    val labelsAtRelease = ArrayList<String?>()
+    whenever(mockController.releaseImmediately(preset)).thenAnswer {
+      labelsAtRelease.add(preset.uiFramework)
+      preset.imageRequest = null
+    }
+
+    VitoViewImpl2.show(mockImageRequest, null, null, null, imageView)
+    attachListener.onViewAttachedToWindow(imageView)
+
+    assertThat(labelsAtRelease).containsExactly(null)
+    assertThat(preset.uiFramework).isEqualTo("view")
+  }
+
+  @Test
+  fun testShow_whenHeldDrawableKeepsItsCurrentRequest_thenThatRequestsLabelIsUnchanged() {
+    val keptRequest = mock<VitoImageRequest>()
+    val preset = TestFrescoDrawableImpl().apply { imageRequest = keptRequest }
+    imageView.setImageDrawable(preset)
+    whenever(mockController.keepsCurrentRequest(preset, mockImageRequest)).thenReturn(true)
+
+    VitoViewImpl2.show(mockImageRequest, null, null, null, imageView)
+    attachListener.onViewAttachedToWindow(imageView)
+
+    assertThat(preset.uiFramework).isNull()
+  }
+
+  @Test
+  fun testShow_whenHeldDrawableAlreadyShowsTheSameRequest_thenItsLabelIsUnchanged() {
+    val preset = TestFrescoDrawableImpl().apply { imageRequest = mockImageRequest }
+    imageView.setImageDrawable(preset)
+
+    VitoViewImpl2.show(mockImageRequest, null, null, null, imageView)
+    attachListener.onViewAttachedToWindow(imageView)
+
+    assertThat(preset.uiFramework).isNull()
+  }
+
+  @Test
+  fun testShow_whenTheFetchIsDeferred_thenTheLabelIsSetOnlyWhenTheNewRequestStarts() {
+    // A view never added to a window, as a new list item: show() defers the fetch to attach.
+    val detached = ImageView(activityController.get())
+    val preset = TestFrescoDrawableImpl()
+    detached.setImageDrawable(preset)
+    assertThat(detached.isAttachedToWindow).isFalse()
+
+    VitoViewImpl2.show(mockImageRequest, null, null, null, detached)
+    assertThat(preset.uiFramework).isNull()
+
+    attachListener.onViewAttachedToWindow(detached)
+    assertThat(preset.uiFramework).isEqualTo("view")
+  }
+
   /** Concrete test double that implements both Drawable and FrescoDrawableInterface */
   open class TestFrescoDrawableImpl : Drawable(), FrescoDrawableInterface {
     override val imageId: Long = 0
