@@ -25,6 +25,7 @@ import com.facebook.fresco.ui.common.ControllerListener2.Extras
 import com.facebook.fresco.vito.core.CombinedImageListener
 import com.facebook.fresco.vito.core.ImagePerfLoggingListener
 import com.facebook.fresco.vito.core.NopDrawable
+import com.facebook.fresco.vito.core.VitoImageBindingListener
 import com.facebook.fresco.vito.core.VitoImagePerfListener
 import com.facebook.fresco.vito.core.VitoImageRequest
 import com.facebook.fresco.vito.core.VitoImageRequestListener
@@ -212,6 +213,10 @@ class FrescoDrawable2Impl(
 
   fun setVitoImageRequestListener(listener: VitoImageRequestListener?) {
     internalListener.setVitoImageRequestListener(listener)
+  }
+
+  override fun bindVitoImageRequestListener(listener: VitoImageBindingListener) {
+    internalListener.bindLocalVitoImageRequestListener(listener, imageId, imageRequest, hasImage())
   }
 
   fun setLocalVitoImageRequestListener(listener: VitoImageRequestListener?) {

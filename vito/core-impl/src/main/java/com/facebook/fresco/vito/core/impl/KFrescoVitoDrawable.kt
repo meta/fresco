@@ -21,6 +21,7 @@ import com.facebook.fresco.ui.common.OnFadeListener
 import com.facebook.fresco.vito.core.CombinedImageListener
 import com.facebook.fresco.vito.core.FrescoDrawableInterface
 import com.facebook.fresco.vito.core.ImagePerfLoggingListener
+import com.facebook.fresco.vito.core.VitoImageBindingListener
 import com.facebook.fresco.vito.core.VitoImagePerfListener
 import com.facebook.fresco.vito.core.VitoImageRequest
 import com.facebook.fresco.vito.listener.ImageListener
@@ -145,6 +146,10 @@ class KFrescoVitoDrawable(
 
   override val actualImageDrawable: Drawable?
     get() = (actualImageLayer.getDataModel() as? DrawableImageDataModel)?.drawable
+
+  override fun bindVitoImageRequestListener(listener: VitoImageBindingListener) {
+    listenerManager.bindLocalVitoImageRequestListener(listener, imageId, imageRequest, hasImage())
+  }
 
   override fun hasImage(): Boolean = actualImageLayer.getDataModel() != null
 

@@ -19,6 +19,7 @@ import com.facebook.fresco.ui.common.ImagePerfNotifierHolder
 import com.facebook.fresco.ui.common.VitoUtils
 import com.facebook.fresco.vito.core.CombinedImageListener
 import com.facebook.fresco.vito.core.ImagePerfLoggingListener
+import com.facebook.fresco.vito.core.VitoImageBindingListener
 import com.facebook.fresco.vito.core.VitoImageReattachListener
 import com.facebook.fresco.vito.core.VitoImageRequest
 import com.facebook.fresco.vito.core.VitoImageRequestListener
@@ -31,7 +32,7 @@ import java.io.IOException
 class CombinedImageListenerImpl : CombinedImageListener {
 
   private var localVitoImageRequestListener: VitoImageRequestListener? = null
-  private var finalImageId: Long? = null
+  private var finalImageId: Long = NO_FINAL_IMAGE
   private var finalImageDimensions: VitoImageReattachListener.ImageDimensions? = null
   private var vitoImageRequestListener: VitoImageRequestListener? = null
   override var imageListener: ImageListener? = null
@@ -72,8 +73,22 @@ class CombinedImageListenerImpl : CombinedImageListener {
     }
   }
 
+  override fun bindLocalVitoImageRequestListener(
+      listener: VitoImageBindingListener,
+      id: Long,
+      retainedRequest: VitoImageRequest?,
+      hasImage: Boolean,
+  ) {
+    localVitoImageRequestListener = listener
+    if (hasImage && retainedRequest != null && finalImageId == id) {
+      listener.onBindWithRetainedImage(id, retainedRequest, finalImageDimensions)
+    } else {
+      listener.onBind(id)
+    }
+  }
+
   private fun forgetFinalImage() {
-    finalImageId = null
+    finalImageId = NO_FINAL_IMAGE
     finalImageDimensions = null
   }
 
@@ -109,7 +124,10 @@ class CombinedImageListenerImpl : CombinedImageListener {
       callerContext: Any?,
       extras: Extras?,
   ) {
-    forgetFinalImage()
+    // Legacy rebind replay submits the existing ID; it doesn't replace the loaded image.
+    if (finalImageId != id) {
+      forgetFinalImage()
+    }
     vitoImageRequestListener?.onSubmit(id, imageRequest, callerContext, extras)
     localVitoImageRequestListener?.onSubmit(id, imageRequest, callerContext, extras)
     imageListener?.onSubmit(id, callerContext)
@@ -132,6 +150,57 @@ class CombinedImageListenerImpl : CombinedImageListener {
       extras: Extras?,
       drawable: Drawable?,
   ) {
+    // A future binding can opt in even when the original fetch had no observer.
+    finalImageId = id
+    finalImageDimensions =
+        if (localVitoImageRequestListener is VitoImageReattachListener && imageInfo != null) {
+          VitoImageReattachListener.ImageDimensions(
+              imageInfo.width,
+              imageInfo.height,
+              imageInfo.sizeInBytes,
+          )
+        } else {
+          null
+        }
+    dispatchFinalImageSet(
+        id,
+        imageRequest,
+        imageOrigin,
+        imageInfo,
+        extras,
+        drawable,
+        isReplay = false,
+    )
+  }
+
+  override fun replayFinalImageSet(
+      id: Long,
+      imageRequest: VitoImageRequest,
+      @ImageOrigin imageOrigin: Int,
+      imageInfo: ImageInfo?,
+      extras: Extras?,
+      drawable: Drawable?,
+  ) {
+    dispatchFinalImageSet(
+        id,
+        imageRequest,
+        imageOrigin,
+        imageInfo,
+        extras,
+        drawable,
+        isReplay = true,
+    )
+  }
+
+  private fun dispatchFinalImageSet(
+      id: Long,
+      imageRequest: VitoImageRequest,
+      @ImageOrigin imageOrigin: Int,
+      imageInfo: ImageInfo?,
+      extras: Extras?,
+      drawable: Drawable?,
+      isReplay: Boolean,
+  ) {
     vitoImageRequestListener?.onFinalImageSet(
         id,
         imageRequest,
@@ -140,20 +209,17 @@ class CombinedImageListenerImpl : CombinedImageListener {
         extras,
         drawable,
     )
-    if (localVitoImageRequestListener is VitoImageReattachListener) {
-      finalImageId = id
-      finalImageDimensions = imageInfo?.let {
-        VitoImageReattachListener.ImageDimensions(it.width, it.height, it.sizeInBytes)
-      }
-    }
-    localVitoImageRequestListener?.onFinalImageSet(
-        id,
-        imageRequest,
-        imageOrigin,
-        imageInfo,
-        extras,
-        drawable,
-    )
+    val observer = localVitoImageRequestListener
+    observer
+        ?.takeUnless { isReplay && it is VitoImageBindingListener }
+        ?.onFinalImageSet(
+            id,
+            imageRequest,
+            imageOrigin,
+            imageInfo,
+            extras,
+            drawable,
+        )
     imageListener?.onFinalImageSet(id, imageOrigin, imageInfo, drawable)
     val stringId = VitoUtils.getStringId(id)
     controllerListener2?.onFinalImageSet(stringId, imageInfo, extras)
@@ -246,5 +312,9 @@ class CombinedImageListenerImpl : CombinedImageListener {
 
   override fun onImageSet(image: CloseableReference<CloseableImage>, viewportDimensions: Rect?) {
     imagePerfLoggingListener?.onImageSet(image, viewportDimensions)
+  }
+
+  private companion object {
+    const val NO_FINAL_IMAGE = Long.MIN_VALUE
   }
 }

@@ -183,7 +183,7 @@ class KFrescoController(
         if (retriggerListeners && drawable.hasImage()) {
           val closeableImage =
               (drawable.closeable as? CloseableReference<*>)?.get() as? CloseableImage
-          drawable.listenerManager.onFinalImageSet(
+          drawable.listenerManager.replayFinalImageSet(
               drawable.imageId,
               imageRequest,
               ImageOrigin.MEMORY_BITMAP_SHORTCUT,

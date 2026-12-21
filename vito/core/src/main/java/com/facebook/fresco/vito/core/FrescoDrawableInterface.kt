@@ -31,6 +31,9 @@ interface FrescoDrawableInterface : VisibilityAware {
 
   fun hasImage(): Boolean
 
+  /** Binds an opt-in observer without fetching or replaying legacy callbacks. */
+  fun bindVitoImageRequestListener(listener: VitoImageBindingListener) = listener.onBind(imageId)
+
   val isFetchSubmitted: Boolean
 
   /**

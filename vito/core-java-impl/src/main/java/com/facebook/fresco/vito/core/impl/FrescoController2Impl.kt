@@ -163,7 +163,7 @@ open class FrescoController2Impl(
           val finalExtras = drawable.tempFinalImageExtras
           if (finalExtras != null) {
             val imageInfoExtras: Map<String, Any> = finalExtras.imageExtras ?: HashMap()
-            drawable.internalListener.onFinalImageSet(
+            drawable.internalListener.replayFinalImageSet(
                 drawable.imageId,
                 imageRequest,
                 ImageOrigin.LOCAL,

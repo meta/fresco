@@ -23,7 +23,20 @@ interface VitoImageReattachListener : VitoImageRequestListener {
 interface VitoImageBindingListener : VitoImageReattachListener {
   fun onBind(imageId: Long)
 
+  /** Binds to a drawable that already contains the final image of the retained request. */
+  fun onBindWithRetainedImage(
+      imageId: Long,
+      request: VitoImageRequest,
+      dimensions: VitoImageReattachListener.ImageDimensions?,
+  ) {
+    onBind(imageId)
+    onImageReattached(imageId, request, dimensions)
+  }
+
   fun onUnbind()
+
+  /** Optional signal from a host that hides its still image without unbinding it. */
+  fun onBindingVisibilityChanged(isVisible: Boolean) = Unit
 }
 
 /** Interface for an image status listener. */

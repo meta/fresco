@@ -31,6 +31,7 @@ import com.facebook.fresco.vito.core.BaseVitoImageRequestListener
 import com.facebook.fresco.vito.core.DefaultFrescoVitoConfig
 import com.facebook.fresco.vito.core.FrescoDrawableInterface
 import com.facebook.fresco.vito.core.ImagePerfLoggingListener
+import com.facebook.fresco.vito.core.VitoImageBindingListener
 import com.facebook.fresco.vito.core.VitoImagePerfListener
 import com.facebook.fresco.vito.core.VitoImagePipeline
 import com.facebook.fresco.vito.core.VitoImageReattachListener
@@ -126,7 +127,51 @@ class FrescoController2ImplReplacedRequestTest {
     assertThat(replacement.reattachedUris).containsExactly(URI_A)
   }
 
-  private class ReattachListener : BaseVitoImageRequestListener(), VitoImageReattachListener {
+  @Test
+  fun testBindReportsFinalImageLoadedBeforeObserverWasInstalledWithoutRefetch() {
+    val controller = createController(fixEnabled = false)
+    val finalRequest = request(URI_A, finalImageRequest = ImageRequest.fromUri(URI_A))
+    fetch(controller, finalRequest, "A")
+    assertThat(dataSources.single().complete(newImage())).isTrue()
+    mainLooper.runToEndOfTasks()
+    events.clear()
+
+    val lateObserver = ReattachListener()
+    drawable.bindVitoImageRequestListener(lateObserver)
+
+    assertThat(lateObserver.boundIds).containsExactly(drawable.imageId)
+    assertThat(lateObserver.reattachedUris).containsExactly(URI_A)
+    assertThat(dataSources).hasSize(1)
+    assertThat(events).isEmpty()
+  }
+
+  @Test
+  fun testLegacyReplayDoesNotMakeIntermediateImageAvailableAtBind() {
+    val controller = createController(fixEnabled = false)
+    val finalRequest = request(URI_A, finalImageRequest = ImageRequest.fromUri(URI_A))
+    fetch(controller, finalRequest, "A")
+    assertThat(dataSources.single().complete(newImage())).isTrue()
+    mainLooper.runToEndOfTasks()
+    val id = drawable.imageId
+    drawable.internalListener.onIntermediateImageSet(id, finalRequest, null)
+    drawable.internalListener.replayFinalImageSet(id, finalRequest, 0, null, null, null)
+    val observer = ReattachListener()
+
+    drawable.bindVitoImageRequestListener(observer)
+
+    assertThat(observer.boundIds).containsExactly(id)
+    assertThat(observer.reattachedUris).isEmpty()
+  }
+
+  private class ReattachListener : BaseVitoImageRequestListener(), VitoImageBindingListener {
+    val boundIds = mutableListOf<Long>()
+
+    override fun onBind(imageId: Long) {
+      boundIds.add(imageId)
+    }
+
+    override fun onUnbind() = Unit
+
     val reattachedUris = mutableListOf<String>()
     var releases = 0
 

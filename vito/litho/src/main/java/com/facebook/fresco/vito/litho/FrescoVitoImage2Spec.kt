@@ -378,7 +378,9 @@ object FrescoVitoImage2Spec {
       prefetchDataSource?.close()
       prefetchDataSourceFromBoundsDefined?.close()
     }
-    (vitoImageRequestListener as? VitoImageBindingListener)?.onBind(frescoDrawable.imageId)
+    (vitoImageRequestListener as? VitoImageBindingListener)?.let {
+      frescoDrawable.bindVitoImageRequestListener(it)
+    }
     // Listen for alpha changes to cancel image request when transparent
     if (alphaDynamicValue != null) {
       val listener =
