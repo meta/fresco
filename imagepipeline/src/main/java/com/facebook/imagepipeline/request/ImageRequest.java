@@ -41,6 +41,7 @@ import java.io.File;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicLong;
 import javax.annotation.Nullable;
 import javax.annotation.concurrent.Immutable;
 
@@ -54,7 +55,14 @@ public class ImageRequest {
   private static boolean sUseCachedHashcodeInEquals;
   private static boolean sCacheHashcode;
   private static boolean sCopyExtrasDirectly;
+  private static final AtomicLong sTraceIdCounter = new AtomicLong();
   private int mHashcode;
+
+  /**
+   * Unique id of this instance, for linking it to the pipeline request ids in traces. Not part of
+   * equals, hashCode or toString.
+   */
+  private final long mTraceId;
 
   /** Cache choice */
   private final CacheChoice mCacheChoice;
@@ -159,6 +167,7 @@ public class ImageRequest {
   }
 
   protected ImageRequest(ImageRequestBuilder builder) {
+    mTraceId = sTraceIdCounter.incrementAndGet();
     mCacheChoice = builder.getCacheChoice();
     mSourceUri = builder.getSourceUri();
     mSourceUriType = getSourceUriType(mSourceUri);
@@ -362,6 +371,10 @@ public class ImageRequest {
   /** Returns all extras carried on this request, or null if there are none. */
   public @Nullable Map<ImageRequestExtra<?>, Object> getExtras() {
     return mExtras == null ? null : Collections.unmodifiableMap(mExtras);
+  }
+
+  public long getTraceId() {
+    return mTraceId;
   }
 
   /** This request's own extras map, for a builder to copy without the read-only view. */

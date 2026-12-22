@@ -15,7 +15,10 @@ import com.facebook.fresco.urimod.Dimensions
 import com.facebook.fresco.vito.options.ImageOptions
 import com.facebook.fresco.vito.source.ImageSource
 import com.facebook.imagepipeline.request.ImageRequest
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.jvm.JvmField
+
+private val vitoRequestIdCounter = AtomicLong()
 
 class VitoImageRequest(
     @JvmField val resources: Resources,
@@ -27,6 +30,9 @@ class VitoImageRequest(
     @JvmField val extras: MutableMap<String, Any> = mutableMapOf(),
     @JvmField val viewport: Dimensions? = null,
 ) : HasExtraData {
+
+  /** Unique id of this request object, for tracing. Not part of [equals] or [hashCode]. */
+  @JvmField val vitoRequestId: Long = vitoRequestIdCounter.incrementAndGet()
 
   /** Simplify this once BaseCloseableImage and BaseProducerContext are converted to Kotlin */
   override fun <E> putExtra(key: String, value: E?) {
