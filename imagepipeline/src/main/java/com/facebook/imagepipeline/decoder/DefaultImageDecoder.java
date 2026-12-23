@@ -24,6 +24,7 @@ import com.facebook.imagepipeline.image.EncodedImage;
 import com.facebook.imagepipeline.image.ImmutableQualityInfo;
 import com.facebook.imagepipeline.image.QualityInfo;
 import com.facebook.imagepipeline.platform.PlatformDecoder;
+import com.facebook.imagepipeline.systrace.FrescoSystrace;
 import com.facebook.imagepipeline.transformation.BitmapTransformation;
 import com.facebook.imagepipeline.transformation.CircularTransformation;
 import com.facebook.imagepipeline.transformation.TransformationUtils;
@@ -191,10 +192,31 @@ public class DefaultImageDecoder implements ImageDecoder {
       // Parses metadata if not parsed yet, so selection uses the parsed format.
       encodedImage.getImageFormat();
     }
-    ImageDecoder decoder =
-        ImageDecoderSelection.getImageDecoder(
-            encodedImage, options, mCustomDecoders, mDefaultDecoder);
-    return decoder.decode(encodedImage, length, qualityInfo, options);
+    ImageDecoder decoder;
+    final boolean tracedSelectDecoder = FrescoSystrace.isTracing();
+    if (tracedSelectDecoder) {
+      FrescoSystrace.beginSection("DefaultImageDecoder#selectDecoder");
+    }
+    try {
+      decoder =
+          ImageDecoderSelection.getImageDecoder(
+              encodedImage, options, mCustomDecoders, mDefaultDecoder);
+    } finally {
+      if (tracedSelectDecoder) {
+        FrescoSystrace.endSection();
+      }
+    }
+    final boolean tracedDecode = FrescoSystrace.isTracing();
+    if (tracedDecode) {
+      FrescoSystrace.beginSection("DefaultImageDecoder#decode");
+    }
+    try {
+      return decoder.decode(encodedImage, length, qualityInfo, options);
+    } finally {
+      if (tracedDecode) {
+        FrescoSystrace.endSection();
+      }
+    }
   }
 
   private @Nullable CloseableImage decodeAnimatedFormat(
@@ -213,7 +235,17 @@ public class DefaultImageDecoder implements ImageDecoder {
     if (mCustomDecoders != null) {
       ImageDecoder animatedDecoder = mCustomDecoders.get(imageFormat);
       if (!options.forceStaticImage && animatedDecoder != null) {
-        return animatedDecoder.decode(encodedImage, length, qualityInfo, options);
+        final boolean tracedDecodeAnimated = FrescoSystrace.isTracing();
+        if (tracedDecodeAnimated) {
+          FrescoSystrace.beginSection("DefaultImageDecoder#decodeAnimated");
+        }
+        try {
+          return animatedDecoder.decode(encodedImage, length, qualityInfo, options);
+        } finally {
+          if (tracedDecodeAnimated) {
+            FrescoSystrace.endSection();
+          }
+        }
       }
     }
     return decodeStaticImage(encodedImage, options);
@@ -225,11 +257,21 @@ public class DefaultImageDecoder implements ImageDecoder {
    */
   public CloseableStaticBitmap decodeStaticImage(
       final EncodedImage encodedImage, ImageDecodeOptions options) {
-    return toCloseableStaticBitmap(
-        encodedImage,
-        options,
-        mPlatformDecoder.decodeFromEncodedImageWithColorSpace(
-            encodedImage, options.bitmapConfig, null, options.colorSpace));
+    final boolean tracedDecodeStaticImage = FrescoSystrace.isTracing();
+    if (tracedDecodeStaticImage) {
+      FrescoSystrace.beginSection("DefaultImageDecoder#decodeStaticImage");
+    }
+    try {
+      return toCloseableStaticBitmap(
+          encodedImage,
+          options,
+          mPlatformDecoder.decodeFromEncodedImageWithColorSpace(
+              encodedImage, options.bitmapConfig, null, options.colorSpace));
+    } finally {
+      if (tracedDecodeStaticImage) {
+        FrescoSystrace.endSection();
+      }
+    }
   }
 
   /**
@@ -241,9 +283,20 @@ public class DefaultImageDecoder implements ImageDecoder {
       ImageDecodeOptions options,
       @Nullable CloseableReference<Bitmap> bitmapReference) {
     try {
-      boolean didApplyTransformation =
-          TransformationUtils.maybeApplyTransformation(
-              options.bitmapTransformation, bitmapReference);
+      boolean didApplyTransformation;
+      final boolean tracedApplyTransformation = FrescoSystrace.isTracing();
+      if (tracedApplyTransformation) {
+        FrescoSystrace.beginSection("DefaultImageDecoder#applyTransformation");
+      }
+      try {
+        didApplyTransformation =
+            TransformationUtils.maybeApplyTransformation(
+                options.bitmapTransformation, bitmapReference);
+      } finally {
+        if (tracedApplyTransformation) {
+          FrescoSystrace.endSection();
+        }
+      }
 
       Preconditions.checkNotNull(bitmapReference);
       CloseableStaticBitmap closeableStaticBitmap =
@@ -277,13 +330,29 @@ public class DefaultImageDecoder implements ImageDecoder {
       QualityInfo qualityInfo,
       ImageDecodeOptions options,
       @Nullable ColorSpace colorSpace) {
-    CloseableReference<Bitmap> bitmapReference =
-        mPlatformDecoder.decodeJPEGFromEncodedImageWithColorSpace(
-            encodedImage, options.bitmapConfig, null, length, colorSpace);
+    CloseableReference<Bitmap> bitmapReference = null;
+    final boolean tracedDecodeJpeg = FrescoSystrace.isTracing();
+    if (tracedDecodeJpeg) {
+      FrescoSystrace.beginSection("DefaultImageDecoder#decodeJpeg");
+    }
     try {
-      boolean didApplyTransformation =
-          TransformationUtils.maybeApplyTransformation(
-              options.bitmapTransformation, bitmapReference);
+      bitmapReference =
+          mPlatformDecoder.decodeJPEGFromEncodedImageWithColorSpace(
+              encodedImage, options.bitmapConfig, null, length, colorSpace);
+      boolean didApplyTransformation;
+      final boolean tracedApplyTransformation = FrescoSystrace.isTracing();
+      if (tracedApplyTransformation) {
+        FrescoSystrace.beginSection("DefaultImageDecoder#applyTransformation");
+      }
+      try {
+        didApplyTransformation =
+            TransformationUtils.maybeApplyTransformation(
+                options.bitmapTransformation, bitmapReference);
+      } finally {
+        if (tracedApplyTransformation) {
+          FrescoSystrace.endSection();
+        }
+      }
 
       // Apply intermediate-only transformation (e.g., blur for progressive preview).
       // Per-request transformation takes priority; fall back to pipeline-level default.
@@ -292,8 +361,18 @@ public class DefaultImageDecoder implements ImageDecoder {
             options.intermediateImageBitmapTransformation != null
                 ? options.intermediateImageBitmapTransformation
                 : mDefaultIntermediateTransformation;
-        TransformationUtils.maybeApplyTransformation(
-            intermediateTransformation, bitmapReference, qualityInfo);
+        final boolean tracedApplyIntermediateTransformation = FrescoSystrace.isTracing();
+        if (tracedApplyIntermediateTransformation) {
+          FrescoSystrace.beginSection("DefaultImageDecoder#applyIntermediateTransformation");
+        }
+        try {
+          TransformationUtils.maybeApplyTransformation(
+              intermediateTransformation, bitmapReference, qualityInfo);
+        } finally {
+          if (tracedApplyIntermediateTransformation) {
+            FrescoSystrace.endSection();
+          }
+        }
       }
 
       Preconditions.checkNotNull(bitmapReference);
@@ -310,6 +389,9 @@ public class DefaultImageDecoder implements ImageDecoder {
 
       return closeableStaticBitmap;
     } finally {
+      if (tracedDecodeJpeg) {
+        FrescoSystrace.endSection();
+      }
       CloseableReference.closeSafely(bitmapReference);
     }
   }
@@ -328,7 +410,17 @@ public class DefaultImageDecoder implements ImageDecoder {
       final QualityInfo qualityInfo,
       final ImageDecodeOptions options) {
     if (mXmlDecoder != null) {
-      return mXmlDecoder.decode(encodedImage, length, qualityInfo, options);
+      final boolean tracedDecodeXml = FrescoSystrace.isTracing();
+      if (tracedDecodeXml) {
+        FrescoSystrace.beginSection("DefaultImageDecoder#decodeXml");
+      }
+      try {
+        return mXmlDecoder.decode(encodedImage, length, qualityInfo, options);
+      } finally {
+        if (tracedDecodeXml) {
+          FrescoSystrace.endSection();
+        }
+      }
     }
     return null;
   }
