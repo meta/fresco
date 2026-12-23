@@ -59,7 +59,8 @@ public class EncodedMemoryCacheProducer implements Producer<EncodedImage> {
       final Consumer<EncodedImage> consumer, final ProducerContext producerContext) {
     try {
       if (FrescoSystrace.isTracing()) {
-        FrescoSystrace.beginSection("EncodedMemoryCacheProducer#produceResults");
+        FrescoSystrace.beginSection(
+            "EncodedMemoryCacheProducer#produceResults|requestId=" + producerContext.getId());
       }
       final ProducerListener2 listener = producerContext.getProducerListener();
       listener.onProducerStart(producerContext, PRODUCER_NAME);
@@ -123,7 +124,8 @@ public class EncodedMemoryCacheProducer implements Producer<EncodedImage> {
                     .getImageRequest()
                     .isCacheEnabled(ImageRequest.CachesLocationsMasks.ENCODED_WRITE),
                 producerContext.getImagePipelineConfig().getExperiments().isEncodedCacheEnabled(),
-                mMetadataCache);
+                mMetadataCache,
+                producerContext.getId());
 
         listener.onProducerFinishWithSuccess(
             producerContext,
@@ -168,6 +170,7 @@ public class EncodedMemoryCacheProducer implements Producer<EncodedImage> {
     private final boolean mIsEncodedCacheEnabledForWrite;
     private final boolean mEncodedCacheEnabled;
     private final @Nullable BoundedLinkedHashMap<CacheKey, String> mMetadataCache;
+    private final String mRequestId;
 
     public EncodedMemoryCacheConsumer(
         Consumer<EncodedImage> consumer,
@@ -175,8 +178,10 @@ public class EncodedMemoryCacheProducer implements Producer<EncodedImage> {
         CacheKey requestedCacheKey,
         boolean isEncodedCacheEnabledForWrite,
         boolean encodedCacheEnabled,
-        @Nullable BoundedLinkedHashMap<CacheKey, String> metadataCache) {
+        @Nullable BoundedLinkedHashMap<CacheKey, String> metadataCache,
+        String requestId) {
       super(consumer);
+      mRequestId = requestId;
       mUnifiedEncodedMemoryCache = unifiedEncodedMemoryCache;
       mRequestedCacheKey = requestedCacheKey;
       mIsEncodedCacheEnabledForWrite = isEncodedCacheEnabledForWrite;
@@ -204,7 +209,8 @@ public class EncodedMemoryCacheProducer implements Producer<EncodedImage> {
     public void onNewResultImpl(@Nullable EncodedImage newResult, @Status int status) {
       try {
         if (FrescoSystrace.isTracing()) {
-          FrescoSystrace.beginSection("EncodedMemoryCacheProducer#onNewResultImpl");
+          FrescoSystrace.beginSection(
+              "EncodedMemoryCacheProducer#onNewResult|requestId=" + mRequestId);
         }
         // intermediate, null or uncacheable results are not cached, so we just forward them
         // as well as the images with unknown format which could be html response from the server

@@ -22,6 +22,7 @@ import com.facebook.imagepipeline.common.BytesRange;
 import com.facebook.imagepipeline.core.DiskCachesStore;
 import com.facebook.imagepipeline.image.EncodedImage;
 import com.facebook.imagepipeline.request.ImageRequest;
+import com.facebook.imagepipeline.systrace.FrescoSystrace;
 import com.facebook.infer.annotation.Nullsafe;
 import java.util.Map;
 import java.util.concurrent.CancellationException;
@@ -100,7 +101,18 @@ public class DiskCacheReadProducer implements Producer<EncodedImage> {
     }
     final String diskCacheId = DiskCacheDecision.resolveDiskCacheId(imageRequest);
     final AtomicBoolean isCancelled = new AtomicBoolean(false);
-    final Task<EncodedImage> diskLookupTask = preferredCache.get(cacheKey, isCancelled);
+    final boolean tracedGet = FrescoSystrace.isTracing();
+    if (tracedGet) {
+      FrescoSystrace.beginSection("DiskCacheReadProducer#get|requestId=" + producerContext.getId());
+    }
+    final Task<EncodedImage> diskLookupTask;
+    try {
+      diskLookupTask = preferredCache.get(cacheKey, isCancelled);
+    } finally {
+      if (tracedGet) {
+        FrescoSystrace.endSection();
+      }
+    }
     final Continuation<EncodedImage, Void> continuation =
         onFinishDiskReads(consumer, producerContext, cacheKey, diskCachesStore, diskCacheId);
     diskLookupTask.continueWith(continuation);
@@ -127,59 +139,72 @@ public class DiskCacheReadProducer implements Producer<EncodedImage> {
       @Nullable
       @Override
       public Void then(Task<EncodedImage> task) throws Exception {
-        // Resolve the actual cache ID: for wrapper caches (e.g., FallbackFileCache)
-        // this consumes the recorded read decision to get the underlying cache ID;
-        // for direct caches it falls back to the diskCacheId from CacheChoice.
-        String readDecision = maybeConsumeReadDecision(diskCachesStore, diskCacheId, cacheKey);
-        String resolvedCacheId = readDecision != null ? readDecision : diskCacheId;
-        if (resolvedCacheId != null) {
-          producerContext.putExtra(HasExtraData.KEY_DISK_CACHE_ID, resolvedCacheId);
+        final boolean tracedOnFinishDiskReads = FrescoSystrace.isTracing();
+        if (tracedOnFinishDiskReads) {
+          FrescoSystrace.beginSection(
+              "DiskCacheReadProducer#onFinishDiskReads|requestId=" + producerContext.getId());
         }
+        try {
+          // Resolve the actual cache ID: for wrapper caches (e.g., FallbackFileCache)
+          // this consumes the recorded read decision to get the underlying cache ID;
+          // for direct caches it falls back to the diskCacheId from CacheChoice.
+          String readDecision = maybeConsumeReadDecision(diskCachesStore, diskCacheId, cacheKey);
+          String resolvedCacheId = readDecision != null ? readDecision : diskCacheId;
+          if (resolvedCacheId != null) {
+            producerContext.putExtra(HasExtraData.KEY_DISK_CACHE_ID, resolvedCacheId);
+          }
 
-        if (isTaskCancelled(task)) {
-          listener.onProducerFinishWithCancellation(producerContext, PRODUCER_NAME, null);
-          consumer.onCancellation();
-        } else if (task.isFaulted()) {
-          listener.onProducerFinishWithFailure(
-              producerContext, PRODUCER_NAME, task.getError(), null);
-          mInputProducer.produceResults(consumer, producerContext);
-        } else {
-          EncodedImage cachedReference = task.getResult();
-          ImageRequest request = producerContext.getImageRequest();
-          if (cachedReference != null && !shouldSkipPartialEncodedImage(cachedReference, request)) {
-            listener.onProducerFinishWithSuccess(
-                producerContext,
-                PRODUCER_NAME,
-                getExtraMap(listener, producerContext, true, cachedReference.getSize()));
-            listener.onUltimateProducerReached(producerContext, PRODUCER_NAME, true);
-            producerContext.putOriginExtra("disk");
-            // Allow disk cache layer to override origin subcategory (e.g., symlink-based hits)
-            String diskOriginSub = cachedReference.getExtra(HasExtraData.KEY_ORIGIN_SUBCATEGORY);
-            if (diskOriginSub != null) {
-              producerContext.putExtra(HasExtraData.KEY_ORIGIN_SUBCATEGORY, diskOriginSub);
-            }
-            producerContext.putExtra(HasExtraData.KEY_ENCODED_SIZE, cachedReference.getSize());
-            producerContext.putExtra(HasExtraData.KEY_ENCODED_WIDTH, cachedReference.getWidth());
-            producerContext.putExtra(HasExtraData.KEY_ENCODED_HEIGHT, cachedReference.getHeight());
-            producerContext.putExtra(
-                HasExtraData.KEY_SF_QUERY, cachedReference.getExtra(HasExtraData.KEY_SF_QUERY));
-            consumer.onProgressUpdate(1);
-            consumer.onNewResult(cachedReference, Consumer.IS_LAST);
-            cachedReference.close();
-          } else {
-            listener.onProducerFinishWithSuccess(
-                producerContext,
-                PRODUCER_NAME,
-                getExtraMap(
-                    listener,
-                    producerContext,
-                    false,
-                    cachedReference == null ? 0 : cachedReference.getSize()));
-            EncodedImage.closeSafely(cachedReference);
+          if (isTaskCancelled(task)) {
+            listener.onProducerFinishWithCancellation(producerContext, PRODUCER_NAME, null);
+            consumer.onCancellation();
+          } else if (task.isFaulted()) {
+            listener.onProducerFinishWithFailure(
+                producerContext, PRODUCER_NAME, task.getError(), null);
             mInputProducer.produceResults(consumer, producerContext);
+          } else {
+            EncodedImage cachedReference = task.getResult();
+            ImageRequest request = producerContext.getImageRequest();
+            if (cachedReference != null
+                && !shouldSkipPartialEncodedImage(cachedReference, request)) {
+              listener.onProducerFinishWithSuccess(
+                  producerContext,
+                  PRODUCER_NAME,
+                  getExtraMap(listener, producerContext, true, cachedReference.getSize()));
+              listener.onUltimateProducerReached(producerContext, PRODUCER_NAME, true);
+              producerContext.putOriginExtra("disk");
+              // Allow disk cache layer to override origin subcategory (e.g., symlink-based hits)
+              String diskOriginSub = cachedReference.getExtra(HasExtraData.KEY_ORIGIN_SUBCATEGORY);
+              if (diskOriginSub != null) {
+                producerContext.putExtra(HasExtraData.KEY_ORIGIN_SUBCATEGORY, diskOriginSub);
+              }
+              producerContext.putExtra(HasExtraData.KEY_ENCODED_SIZE, cachedReference.getSize());
+              producerContext.putExtra(HasExtraData.KEY_ENCODED_WIDTH, cachedReference.getWidth());
+              producerContext.putExtra(
+                  HasExtraData.KEY_ENCODED_HEIGHT, cachedReference.getHeight());
+              producerContext.putExtra(
+                  HasExtraData.KEY_SF_QUERY, cachedReference.getExtra(HasExtraData.KEY_SF_QUERY));
+              consumer.onProgressUpdate(1);
+              consumer.onNewResult(cachedReference, Consumer.IS_LAST);
+              cachedReference.close();
+            } else {
+              listener.onProducerFinishWithSuccess(
+                  producerContext,
+                  PRODUCER_NAME,
+                  getExtraMap(
+                      listener,
+                      producerContext,
+                      false,
+                      cachedReference == null ? 0 : cachedReference.getSize()));
+              EncodedImage.closeSafely(cachedReference);
+              mInputProducer.produceResults(consumer, producerContext);
+            }
+          }
+          return null;
+        } finally {
+          if (tracedOnFinishDiskReads) {
+            FrescoSystrace.endSection();
           }
         }
-        return null;
       }
     };
   }

@@ -17,6 +17,7 @@ import com.facebook.imagepipeline.image.CloseableImage;
 import com.facebook.imagepipeline.request.ImageRequest;
 import com.facebook.imagepipeline.request.Postprocessor;
 import com.facebook.imagepipeline.request.RepeatedPostprocessor;
+import com.facebook.imagepipeline.systrace.FrescoSystrace;
 import com.facebook.infer.annotation.Nullsafe;
 import javax.annotation.Nullable;
 
@@ -87,7 +88,12 @@ public class PostprocessedBitmapMemoryCacheProducer
               .isCacheEnabled(ImageRequest.CachesLocationsMasks.BITMAP_WRITE);
       Consumer<CloseableReference<CloseableImage>> cachedConsumer =
           new CachedPostprocessorConsumer(
-              consumer, cacheKey, isRepeatedProcessor, mMemoryCache, isBitmapCacheEnabledForWrite);
+              consumer,
+              cacheKey,
+              isRepeatedProcessor,
+              mMemoryCache,
+              isBitmapCacheEnabledForWrite,
+              producerContext.getId());
       listener.onProducerFinishWithSuccess(
           producerContext,
           getProducerName(),
@@ -106,14 +112,17 @@ public class PostprocessedBitmapMemoryCacheProducer
     private final boolean mIsRepeatedProcessor;
     private final MemoryCache<CacheKey, CloseableImage> mMemoryCache;
     private final boolean mIsBitmapCacheEnabledForWrite;
+    private final String mRequestId;
 
     public CachedPostprocessorConsumer(
         final Consumer<CloseableReference<CloseableImage>> consumer,
         final CacheKey cacheKey,
         final boolean isRepeatedProcessor,
         final MemoryCache<CacheKey, CloseableImage> memoryCache,
-        boolean isBitmapCacheEnabledForWrite) {
+        boolean isBitmapCacheEnabledForWrite,
+        String requestId) {
       super(consumer);
+      mRequestId = requestId;
       this.mCacheKey = cacheKey;
       this.mIsRepeatedProcessor = isRepeatedProcessor;
       this.mMemoryCache = memoryCache;
@@ -123,27 +132,39 @@ public class PostprocessedBitmapMemoryCacheProducer
     @Override
     protected void onNewResultImpl(
         @Nullable CloseableReference<CloseableImage> newResult, @Status int status) {
-      // ignore invalid intermediate results and forward the null result if last
-      if (newResult == null) {
-        if (isLast(status)) {
-          getConsumer().onNewResult(null, status);
-        }
-        return;
-      }
-      // ignore intermediate results for non-repeated postprocessors
-      if (isNotLast(status) && !mIsRepeatedProcessor) {
-        return;
-      }
-      // cache, if needed, and forward the new result
-      CloseableReference<CloseableImage> newCachedResult = null;
-      if (mIsBitmapCacheEnabledForWrite) {
-        newCachedResult = mMemoryCache.cache(mCacheKey, newResult);
+      final boolean tracedOnNewResultImpl = FrescoSystrace.isTracing();
+      if (tracedOnNewResultImpl) {
+        FrescoSystrace.beginSection(
+            "CachedPostprocessorConsumer#onNewResult|requestId=" + mRequestId);
       }
       try {
-        getConsumer().onProgressUpdate(1f);
-        getConsumer().onNewResult((newCachedResult != null) ? newCachedResult : newResult, status);
+        // ignore invalid intermediate results and forward the null result if last
+        if (newResult == null) {
+          if (isLast(status)) {
+            getConsumer().onNewResult(null, status);
+          }
+          return;
+        }
+        // ignore intermediate results for non-repeated postprocessors
+        if (isNotLast(status) && !mIsRepeatedProcessor) {
+          return;
+        }
+        // cache, if needed, and forward the new result
+        CloseableReference<CloseableImage> newCachedResult = null;
+        if (mIsBitmapCacheEnabledForWrite) {
+          newCachedResult = mMemoryCache.cache(mCacheKey, newResult);
+        }
+        try {
+          getConsumer().onProgressUpdate(1f);
+          getConsumer()
+              .onNewResult((newCachedResult != null) ? newCachedResult : newResult, status);
+        } finally {
+          CloseableReference.closeSafely(newCachedResult);
+        }
       } finally {
-        CloseableReference.closeSafely(newCachedResult);
+        if (tracedOnNewResultImpl) {
+          FrescoSystrace.endSection();
+        }
       }
     }
   }

@@ -18,6 +18,7 @@ import com.facebook.imagepipeline.producers.DiskCacheDecision.DiskCacheDecisionN
 import com.facebook.imagepipeline.producers.DiskCacheDecision.chooseDiskCacheForRequest
 import com.facebook.imagepipeline.producers.DiskCacheDecision.resolveDiskCacheId
 import com.facebook.imagepipeline.request.ImageRequest
+import com.facebook.imagepipeline.systrace.FrescoSystrace
 
 /**
  * Disk cache write producer.
@@ -84,60 +85,74 @@ class DiskCacheWriteProducer(
       private val cacheKeyFactory: CacheKeyFactory,
   ) : DelegatingConsumer<EncodedImage, EncodedImage>(consumer) {
     override fun onNewResultImpl(newResult: EncodedImage?, @Consumer.Status status: Int) {
-      producerContext.producerListener.onProducerStart(producerContext, PRODUCER_NAME)
-      // intermediate, null or uncacheable results are not cached, so we just forward them
-      // as well as the images with unknown format which could be html response from the server
-      if (
-          isNotLast(status) ||
-              newResult == null ||
-              statusHasAnyFlag(
-                  status,
-                  Consumer.Companion.DO_NOT_CACHE_ENCODED or Consumer.Companion.IS_PARTIAL_RESULT,
-              ) ||
-              newResult.imageFormat === ImageFormat.UNKNOWN
-      ) {
+      val isTracing = FrescoSystrace.isTracing()
+      if (isTracing) {
+        FrescoSystrace.beginSection(
+            "DiskCacheWriteConsumer#onNewResult|requestId=" + producerContext.id,
+        )
+      }
+      try {
+        producerContext.producerListener.onProducerStart(producerContext, PRODUCER_NAME)
+        // intermediate, null or uncacheable results are not cached, so we just forward them
+        // as well as the images with unknown format which could be html response from the server
+        if (
+            isNotLast(status) ||
+                newResult == null ||
+                statusHasAnyFlag(
+                    status,
+                    Consumer.Companion.DO_NOT_CACHE_ENCODED or Consumer.Companion.IS_PARTIAL_RESULT,
+                ) ||
+                newResult.imageFormat === ImageFormat.UNKNOWN
+        ) {
+          producerContext.producerListener.onProducerFinishWithSuccess(
+              producerContext,
+              PRODUCER_NAME,
+              null,
+          )
+          consumer.onNewResult(newResult, status)
+          return
+        }
+
+        val imageRequest = producerContext.imageRequest
+        val cacheKey =
+            cacheKeyFactory.getEncodedCacheKey(imageRequest, producerContext.callerContext)
+        val diskCachesStore = diskCachesStoreSupplier.get()
+        val bufferedDiskCache = chooseDiskCacheForRequest(
+            imageRequest,
+            diskCachesStore.smallImageBufferedDiskCache,
+            diskCachesStore.mainBufferedDiskCache,
+            diskCachesStore.dynamicBufferedDiskCaches,
+        )
+        if (bufferedDiskCache == null) {
+          producerContext.producerListener.onProducerFinishWithFailure(
+              producerContext,
+              PRODUCER_NAME,
+              DiskCacheDecisionNoDiskCacheChosenException(
+                  "Got no disk cache for CacheChoice: " +
+                      imageRequest.cacheChoice.ordinal.toString(),
+              ),
+              null,
+          )
+          consumer.onNewResult(newResult, status)
+          return
+        }
+        val diskCacheId = resolveDiskCacheId(imageRequest)
+        if (diskCacheId != null) {
+          producerContext.putExtra(HasExtraData.KEY_DISK_CACHE_ID, diskCacheId)
+        }
+        bufferedDiskCache.put(cacheKey, newResult)
         producerContext.producerListener.onProducerFinishWithSuccess(
             producerContext,
             PRODUCER_NAME,
             null,
         )
-        consumer.onNewResult(newResult, status)
-        return
-      }
 
-      val imageRequest = producerContext.imageRequest
-      val cacheKey = cacheKeyFactory.getEncodedCacheKey(imageRequest, producerContext.callerContext)
-      val diskCachesStore = diskCachesStoreSupplier.get()
-      val bufferedDiskCache = chooseDiskCacheForRequest(
-          imageRequest,
-          diskCachesStore.smallImageBufferedDiskCache,
-          diskCachesStore.mainBufferedDiskCache,
-          diskCachesStore.dynamicBufferedDiskCaches,
-      )
-      if (bufferedDiskCache == null) {
-        producerContext.producerListener.onProducerFinishWithFailure(
-            producerContext,
-            PRODUCER_NAME,
-            DiskCacheDecisionNoDiskCacheChosenException(
-                "Got no disk cache for CacheChoice: " + imageRequest.cacheChoice.ordinal.toString(),
-            ),
-            null,
-        )
         consumer.onNewResult(newResult, status)
-        return
+      } finally {
+        if (isTracing) {
+          FrescoSystrace.endSection()
+        }
       }
-      val diskCacheId = resolveDiskCacheId(imageRequest)
-      if (diskCacheId != null) {
-        producerContext.putExtra(HasExtraData.KEY_DISK_CACHE_ID, diskCacheId)
-      }
-      bufferedDiskCache.put(cacheKey, newResult)
-      producerContext.producerListener.onProducerFinishWithSuccess(
-          producerContext,
-          PRODUCER_NAME,
-          null,
-      )
-
-      consumer.onNewResult(newResult, status)
     }
   }
 

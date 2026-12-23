@@ -106,7 +106,8 @@ public class EncodedProbeProducer implements Producer<EncodedImage> {
     public void onNewResultImpl(@Nullable EncodedImage newResult, @Status int status) {
       try {
         if (FrescoSystrace.isTracing()) {
-          FrescoSystrace.beginSection("EncodedProbeProducer#onNewResultImpl");
+          FrescoSystrace.beginSection(
+              "EncodedProbeProducer#onNewResult|requestId=" + mProducerContext.getId());
         }
         // intermediate, null or uncacheable results are not cached, so we just forward them
         // as well as the images with unknown format which could be html response from the server

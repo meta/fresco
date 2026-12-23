@@ -115,6 +115,7 @@ public class EncodedMemoryCacheProducerTest {
     when(mCacheKeyFactory.getEncodedCacheKey(mImageRequest, mCallerContext)).thenReturn(mCacheKey);
 
     when(mMemoryCache.cache(mCacheKey, mFinalImageReference)).thenReturn(mFinalImageReferenceClone);
+    when(mProducerContext.getId()).thenReturn("id");
     when(mProducerContext.getImageRequest()).thenReturn(mImageRequest);
     when(mProducerContext.getCallerContext()).thenReturn(mCallerContext);
     when(mProducerContext.getProducerListener()).thenReturn(mProducerListener);
