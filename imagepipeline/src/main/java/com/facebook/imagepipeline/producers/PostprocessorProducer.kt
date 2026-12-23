@@ -19,6 +19,7 @@ import com.facebook.imagepipeline.image.CloseableStaticBitmap
 import com.facebook.imagepipeline.request.Postprocessor
 import com.facebook.imagepipeline.request.RepeatedPostprocessor
 import com.facebook.imagepipeline.request.RepeatedPostprocessorRunner
+import com.facebook.imagepipeline.systrace.FrescoSystrace
 import java.util.concurrent.Executor
 import javax.annotation.concurrent.GuardedBy
 
@@ -100,15 +101,20 @@ class PostprocessorProducer(
         newResult: CloseableReference<CloseableImage>?,
         @Consumer.Status status: Int,
     ) {
-      if (!CloseableReference.isValid(newResult)) {
-        // try to propagate if the last result is invalid
-        if (isLast(status)) {
-          maybeNotifyOnNewResult(null, status)
+      FrescoSystrace.traceSection(
+          "PostprocessorConsumer#onNewResult|requestId=",
+          mProducerContext.id,
+      ) {
+        if (!CloseableReference.isValid(newResult)) {
+          // try to propagate if the last result is invalid
+          if (isLast(status)) {
+            maybeNotifyOnNewResult(null, status)
+          }
+          // ignore if invalid
+          return
         }
-        // ignore if invalid
-        return
+        updateSourceImageRef(newResult, status)
       }
-      updateSourceImageRef(newResult, status)
     }
 
     override fun onFailureImpl(t: Throwable) {
@@ -142,24 +148,29 @@ class PostprocessorProducer(
       mExecutor.execute(
           object : Runnable {
             override fun run() {
-              val closeableImageRef: CloseableReference<CloseableImage>?
-              val status: Int
-              synchronized(this@PostprocessorConsumer) {
-                // instead of cloning and closing the reference, we do a more efficient move.
-                closeableImageRef = mSourceImageRef
-                status = this@PostprocessorConsumer.status
-                mSourceImageRef = null
-                isDirty = false
-              }
-
-              if (CloseableReference.isValid(closeableImageRef)) {
-                try {
-                  doPostprocessing(closeableImageRef, status)
-                } finally {
-                  CloseableReference.closeSafely(closeableImageRef)
+              FrescoSystrace.traceSection(
+                  "PostprocessorProducer#postprocess|requestId=",
+                  mProducerContext.id,
+              ) {
+                val closeableImageRef: CloseableReference<CloseableImage>?
+                val status: Int
+                synchronized(this@PostprocessorConsumer) {
+                  // instead of cloning and closing the reference, we do a more efficient move.
+                  closeableImageRef = mSourceImageRef
+                  status = this@PostprocessorConsumer.status
+                  mSourceImageRef = null
+                  isDirty = false
                 }
+
+                if (CloseableReference.isValid(closeableImageRef)) {
+                  try {
+                    doPostprocessing(closeableImageRef, status)
+                  } finally {
+                    CloseableReference.closeSafely(closeableImageRef)
+                  }
+                }
+                clearRunningAndStartIfDirty()
               }
-              clearRunningAndStartIfDirty()
             }
           },
       )
