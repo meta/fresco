@@ -22,6 +22,7 @@ import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.CopyOnWriteArraySet;
 import javax.annotation.Nullable;
 import javax.annotation.concurrent.GuardedBy;
@@ -406,7 +407,7 @@ public abstract class MultiplexProducer<K, T extends Closeable> implements Produ
               EXTRAS_STARTED_AS_PREFETCH, startedAsPrefetch.asBoolean());
         }
 
-        mForwardingConsumer = new ForwardingConsumer();
+        mForwardingConsumer = new ForwardingConsumer(producerContext.getId());
         multiplexProducerContext = mMultiplexProducerContext;
         forwardingConsumer = mForwardingConsumer;
       }
@@ -483,13 +484,27 @@ public abstract class MultiplexProducer<K, T extends Closeable> implements Produ
       while (iterator.hasNext()) {
         Pair<Consumer<T>, ProducerContext> pair = iterator.next();
         synchronized (pair) {
-          pair.second
-              .getProducerListener()
-              .onProducerFinishWithFailure(pair.second, mProducerName, t, null);
-          if (mMultiplexProducerContext != null) {
-            pair.second.putExtras(mMultiplexProducerContext.getExtras());
+          final boolean tracedDelivery = isTracedDelivery(consumer, pair.second);
+          if (tracedDelivery) {
+            FrescoSystrace.beginSection(
+                "MultiplexProducer#deliverFailure|requestId="
+                    + pair.second.getId()
+                    + "|requestedBy="
+                    + consumer.mRequestedBy);
           }
-          pair.first.onFailure(t);
+          try {
+            pair.second
+                .getProducerListener()
+                .onProducerFinishWithFailure(pair.second, mProducerName, t, null);
+            if (mMultiplexProducerContext != null) {
+              pair.second.putExtras(mMultiplexProducerContext.getExtras());
+            }
+            pair.first.onFailure(t);
+          } finally {
+            if (tracedDelivery) {
+              FrescoSystrace.endSection();
+            }
+          }
         }
       }
     }
@@ -523,16 +538,30 @@ public abstract class MultiplexProducer<K, T extends Closeable> implements Produ
       while (iterator.hasNext()) {
         Pair<Consumer<T>, ProducerContext> pair = iterator.next();
         synchronized (pair) {
-          if (BaseConsumer.isLast(status)) {
-            pair.second
-                .getProducerListener()
-                .onProducerFinishWithSuccess(pair.second, mProducerName, null);
-            if (mMultiplexProducerContext != null) {
-              pair.second.putExtras(mMultiplexProducerContext.getExtras());
-            }
-            pair.second.putExtra(mDedupedRequestsCountKey, size);
+          final boolean tracedDelivery = isTracedDelivery(consumer, pair.second);
+          if (tracedDelivery) {
+            FrescoSystrace.beginSection(
+                "MultiplexProducer#deliver|requestId="
+                    + pair.second.getId()
+                    + "|requestedBy="
+                    + consumer.mRequestedBy);
           }
-          pair.first.onNewResult(closeableObject, status);
+          try {
+            if (BaseConsumer.isLast(status)) {
+              pair.second
+                  .getProducerListener()
+                  .onProducerFinishWithSuccess(pair.second, mProducerName, null);
+              if (mMultiplexProducerContext != null) {
+                pair.second.putExtras(mMultiplexProducerContext.getExtras());
+              }
+              pair.second.putExtra(mDedupedRequestsCountKey, size);
+            }
+            pair.first.onNewResult(closeableObject, status);
+          } finally {
+            if (tracedDelivery) {
+              FrescoSystrace.endSection();
+            }
+          }
         }
       }
     }
@@ -593,8 +622,23 @@ public abstract class MultiplexProducer<K, T extends Closeable> implements Produ
       }
     }
 
+    /**
+     * Whether to trace a delivery. Only deliveries to a request other than the one that ran the
+     * shared work are traced, since the others are already inside a section with the same id.
+     */
+    private boolean isTracedDelivery(ForwardingConsumer consumer, ProducerContext context) {
+      return FrescoSystrace.isTracing() && !Objects.equals(consumer.mRequestedBy, context.getId());
+    }
+
     /** Forwards {@link Consumer} methods to Multiplexer. */
     private class ForwardingConsumer extends BaseConsumer<T> {
+      /** Id of the request whose context runs the shared work this consumer receives. */
+      private final String mRequestedBy;
+
+      ForwardingConsumer(String requestedBy) {
+        mRequestedBy = requestedBy;
+      }
+
       @Override
       protected void onNewResultImpl(@Nullable T newResult, @Status int status) {
         try {
@@ -613,7 +657,7 @@ public abstract class MultiplexProducer<K, T extends Closeable> implements Produ
       protected void onFailureImpl(Throwable t) {
         try {
           if (FrescoSystrace.isTracing()) {
-            FrescoSystrace.beginSection("MultiplexProducer#onFailure");
+            FrescoSystrace.beginSection("MultiplexProducer#onFailure|requestId=" + mRequestedBy);
           }
           Multiplexer.this.onFailure(this, t);
         } finally {
@@ -627,7 +671,8 @@ public abstract class MultiplexProducer<K, T extends Closeable> implements Produ
       protected void onCancellationImpl() {
         try {
           if (FrescoSystrace.isTracing()) {
-            FrescoSystrace.beginSection("MultiplexProducer#onCancellation");
+            FrescoSystrace.beginSection(
+                "MultiplexProducer#onCancellation|requestId=" + mRequestedBy);
           }
           Multiplexer.this.onCancelled(this);
         } finally {

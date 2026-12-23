@@ -31,6 +31,21 @@ object FrescoSystrace {
   @JvmStatic
   fun beginSectionWithArgs(name: String): ArgsBuilder = instance.beginSectionWithArgs(name)
 
+  /**
+   * Begins a section named [prefix] followed by [id], which are only joined while tracing. Kotlin
+   * callers should use [traceSection] instead.
+   *
+   * @return true if the section was started, in which case the caller must call [endSection]
+   */
+  @JvmStatic
+  fun beginSectionIfTracing(prefix: String, id: String?): Boolean {
+    if (!isTracing()) {
+      return false
+    }
+    beginSection(prefix + id)
+    return true
+  }
+
   @JvmStatic
   fun endSection() {
     instance.endSection()
