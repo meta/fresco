@@ -25,6 +25,7 @@ import com.facebook.imageformat.ImageFormat;
 import com.facebook.imagepipeline.common.ResizeOptions;
 import com.facebook.imagepipeline.common.RotationOptions;
 import com.facebook.imagepipeline.image.EncodedImage;
+import com.facebook.imagepipeline.systrace.FrescoSystrace;
 import com.facebook.imagepipeline.transcoder.DownsampleUtil;
 import com.facebook.imagepipeline.transcoder.ImageTranscodeResult;
 import com.facebook.imagepipeline.transcoder.ImageTranscoder;
@@ -98,66 +99,76 @@ public class NativeJpegTranscoder implements ImageTranscoder {
       @Nullable Integer quality,
       @Nullable ColorSpace colorSpace)
       throws IOException {
-    if (quality == null) {
-      quality = DEFAULT_JPEG_QUALITY;
+    final boolean tracedTranscode = FrescoSystrace.isTracing();
+    if (tracedTranscode) {
+      FrescoSystrace.beginSection("NativeJpegTranscoder#transcode");
     }
-    if (rotationOptions == null) {
-      rotationOptions = RotationOptions.autoRotate();
-    }
-    final int downsampleRatio =
-        DownsampleUtil.determineSampleSize(
-            rotationOptions, resizeOptions, encodedImage, mMaxBitmapSize);
-    InputStream is = null;
     try {
-      final int softwareNumerator =
-          JpegTranscoderUtils.getSoftwareNumerator(
-              rotationOptions, resizeOptions, encodedImage, mResizingEnabled);
-      final int downsampleNumerator =
-          JpegTranscoderUtils.calculateDownsampleNumerator(downsampleRatio);
-      final int numerator;
-      if (mUseDownsamplingRatio) {
-        numerator = downsampleNumerator;
-      } else {
-        numerator = softwareNumerator;
+      if (quality == null) {
+        quality = DEFAULT_JPEG_QUALITY;
       }
-      is = encodedImage.getInputStream();
-      final boolean keepIccProfile = resizeOptions != null && resizeOptions.keepColorProfile;
-      if (JpegTranscoderUtils.INVERTED_EXIF_ORIENTATIONS.contains(
-          encodedImage.getExifOrientation())) {
-        // Use exif orientation to rotate since we can't use the rotation angle for
-        // inverted exif orientations
-        final int exifOrientation =
-            JpegTranscoderUtils.getForceRotatedInvertedExifOrientation(
-                rotationOptions, encodedImage);
-        final InputStream input =
-            Preconditions.checkNotNull(is, "Cannot transcode from null input stream!");
-        if (keepIccProfile) {
-          transcodeJpegWithExifOrientation(
-              input, outputStream, exifOrientation, numerator, quality, true);
-        } else {
-          transcodeJpegWithExifOrientation(
-              input, outputStream, exifOrientation, numerator, quality);
-        }
-      } else {
-        // Use actual rotation angle in degrees to rotate
-        final int rotationAngle =
-            JpegTranscoderUtils.getRotationAngle(rotationOptions, encodedImage);
-        final InputStream input =
-            Preconditions.checkNotNull(is, "Cannot transcode from null input stream!");
-        if (keepIccProfile) {
-          transcodeJpeg(input, outputStream, rotationAngle, numerator, quality, true);
-        } else {
-          transcodeJpeg(input, outputStream, rotationAngle, numerator, quality);
-        }
+      if (rotationOptions == null) {
+        rotationOptions = RotationOptions.autoRotate();
       }
+      final int downsampleRatio =
+          DownsampleUtil.determineSampleSize(
+              rotationOptions, resizeOptions, encodedImage, mMaxBitmapSize);
+      InputStream is = null;
+      try {
+        final int softwareNumerator =
+            JpegTranscoderUtils.getSoftwareNumerator(
+                rotationOptions, resizeOptions, encodedImage, mResizingEnabled);
+        final int downsampleNumerator =
+            JpegTranscoderUtils.calculateDownsampleNumerator(downsampleRatio);
+        final int numerator;
+        if (mUseDownsamplingRatio) {
+          numerator = downsampleNumerator;
+        } else {
+          numerator = softwareNumerator;
+        }
+        is = encodedImage.getInputStream();
+        final boolean keepIccProfile = resizeOptions != null && resizeOptions.keepColorProfile;
+        if (JpegTranscoderUtils.INVERTED_EXIF_ORIENTATIONS.contains(
+            encodedImage.getExifOrientation())) {
+          // Use exif orientation to rotate since we can't use the rotation angle for
+          // inverted exif orientations
+          final int exifOrientation =
+              JpegTranscoderUtils.getForceRotatedInvertedExifOrientation(
+                  rotationOptions, encodedImage);
+          final InputStream input =
+              Preconditions.checkNotNull(is, "Cannot transcode from null input stream!");
+          if (keepIccProfile) {
+            transcodeJpegWithExifOrientation(
+                input, outputStream, exifOrientation, numerator, quality, true);
+          } else {
+            transcodeJpegWithExifOrientation(
+                input, outputStream, exifOrientation, numerator, quality);
+          }
+        } else {
+          // Use actual rotation angle in degrees to rotate
+          final int rotationAngle =
+              JpegTranscoderUtils.getRotationAngle(rotationOptions, encodedImage);
+          final InputStream input =
+              Preconditions.checkNotNull(is, "Cannot transcode from null input stream!");
+          if (keepIccProfile) {
+            transcodeJpeg(input, outputStream, rotationAngle, numerator, quality, true);
+          } else {
+            transcodeJpeg(input, outputStream, rotationAngle, numerator, quality);
+          }
+        }
+      } finally {
+        Closeables.closeQuietly(is);
+      }
+      return new ImageTranscodeResult(
+          downsampleRatio == DownsampleUtil.DEFAULT_SAMPLE_SIZE
+              ? TranscodeStatus.TRANSCODING_NO_RESIZING
+              : TranscodeStatus.TRANSCODING_SUCCESS,
+          DefaultImageFormats.JPEG);
     } finally {
-      Closeables.closeQuietly(is);
+      if (tracedTranscode) {
+        FrescoSystrace.endSection();
+      }
     }
-    return new ImageTranscodeResult(
-        downsampleRatio == DownsampleUtil.DEFAULT_SAMPLE_SIZE
-            ? TranscodeStatus.TRANSCODING_NO_RESIZING
-            : TranscodeStatus.TRANSCODING_SUCCESS,
-        DefaultImageFormats.JPEG);
   }
 
   /**

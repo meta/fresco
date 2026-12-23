@@ -18,6 +18,7 @@ import com.facebook.imageformat.ImageFormat
 import com.facebook.imagepipeline.common.ResizeOptions
 import com.facebook.imagepipeline.common.RotationOptions
 import com.facebook.imagepipeline.image.EncodedImage
+import com.facebook.imagepipeline.systrace.FrescoSystrace
 import java.io.OutputStream
 
 /**
@@ -28,6 +29,28 @@ class SimpleImageTranscoder(private val resizingEnabled: Boolean, private val ma
     ImageTranscoder {
 
   override fun transcode(
+      encodedImage: EncodedImage,
+      outputStream: OutputStream,
+      rotationOptions: RotationOptions?,
+      resizeOptions: ResizeOptions?,
+      outputFormat: ImageFormat?,
+      quality: Int?,
+      colorSpace: ColorSpace?,
+  ): ImageTranscodeResult {
+    FrescoSystrace.traceSection("SimpleImageTranscoder#transcode") {
+      return transcodeInternal(
+          encodedImage,
+          outputStream,
+          rotationOptions,
+          resizeOptions,
+          outputFormat,
+          quality,
+          colorSpace,
+      )
+    }
+  }
+
+  private fun transcodeInternal(
       encodedImage: EncodedImage,
       outputStream: OutputStream,
       rotationOptions: RotationOptions?,
@@ -52,7 +75,9 @@ class SimpleImageTranscoder(private val resizingEnabled: Boolean, private val ma
     }
     val resizedBitmap: Bitmap? =
         try {
-          BitmapFactory.decodeStream(encodedImage.inputStream, null, options)
+          FrescoSystrace.traceSection("SimpleImageTranscoder#decodeStream") {
+            BitmapFactory.decodeStream(encodedImage.inputStream, null, options)
+          }
         } catch (oom: OutOfMemoryError) {
           FLog.e(TAG, "Out-Of-Memory during transcode", oom)
           return ImageTranscodeResult(TranscodeStatus.TRANSCODING_ERROR, encodedImage.imageFormat)
@@ -66,19 +91,23 @@ class SimpleImageTranscoder(private val resizingEnabled: Boolean, private val ma
     var srcBitmap: Bitmap = resizedBitmap
     return try {
       if (transformationMatrix != null) {
-        srcBitmap =
-            Bitmap.createBitmap(
-                resizedBitmap,
-                0,
-                0,
-                resizedBitmap.width,
-                resizedBitmap.height,
-                transformationMatrix,
-                false,
-            )
+        FrescoSystrace.traceSection("SimpleImageTranscoder#transformBitmap") {
+          srcBitmap =
+              Bitmap.createBitmap(
+                  resizedBitmap,
+                  0,
+                  0,
+                  resizedBitmap.width,
+                  resizedBitmap.height,
+                  transformationMatrix,
+                  false,
+              )
+        }
       }
       val outputFormat = getOutputFormat(outputFormat)
-      srcBitmap.compress(outputFormat, quality, outputStream)
+      FrescoSystrace.traceSection("SimpleImageTranscoder#compress") {
+        srcBitmap.compress(outputFormat, quality, outputStream)
+      }
       ImageTranscodeResult(
           if (sampleSize > DownsampleUtil.DEFAULT_SAMPLE_SIZE) TranscodeStatus.TRANSCODING_SUCCESS
           else TranscodeStatus.TRANSCODING_NO_RESIZING,
