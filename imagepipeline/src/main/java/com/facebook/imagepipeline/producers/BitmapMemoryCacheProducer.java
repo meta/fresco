@@ -105,7 +105,8 @@ public class BitmapMemoryCacheProducer implements Producer<CloseableReference<Cl
               cacheKey,
               producerContext
                   .getImageRequest()
-                  .isCacheEnabled(ImageRequest.CachesLocationsMasks.BITMAP_WRITE));
+                  .isCacheEnabled(ImageRequest.CachesLocationsMasks.BITMAP_WRITE),
+              producerContext.getId());
       listener.onProducerFinishWithSuccess(
           producerContext,
           getProducerName(),
@@ -129,7 +130,8 @@ public class BitmapMemoryCacheProducer implements Producer<CloseableReference<Cl
   protected Consumer<CloseableReference<CloseableImage>> wrapConsumer(
       final Consumer<CloseableReference<CloseableImage>> consumer,
       final CacheKey cacheKey,
-      final boolean isBitmapCacheEnabledForWrite) {
+      final boolean isBitmapCacheEnabledForWrite,
+      final String requestId) {
     return new DelegatingConsumer<
         CloseableReference<CloseableImage>, CloseableReference<CloseableImage>>(consumer) {
       @Override
@@ -137,7 +139,8 @@ public class BitmapMemoryCacheProducer implements Producer<CloseableReference<Cl
           @Nullable CloseableReference<CloseableImage> newResult, @Status int status) {
         try {
           if (FrescoSystrace.isTracing()) {
-            FrescoSystrace.beginSection("BitmapMemoryCacheProducer#onNewResultImpl");
+            FrescoSystrace.beginSection(
+                "BitmapMemoryCacheProducer#onNewResult|requestId=" + requestId);
           }
           final boolean isLast = isLast(status);
           // ignore invalid intermediate results and forward the null result if last

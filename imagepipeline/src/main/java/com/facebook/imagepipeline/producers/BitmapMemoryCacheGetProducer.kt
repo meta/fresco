@@ -24,6 +24,7 @@ class BitmapMemoryCacheGetProducer(
       consumer: Consumer<CloseableReference<CloseableImage>>,
       cacheKey: CacheKey,
       isMemoryCacheEnabled: Boolean,
+      requestId: String,
   ): Consumer<CloseableReference<CloseableImage>> =
       // since this cache is read-only, we can pass our consumer directly to the next producer
       consumer

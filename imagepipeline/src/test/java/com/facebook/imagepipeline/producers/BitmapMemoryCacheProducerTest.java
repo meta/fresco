@@ -97,6 +97,7 @@ public class BitmapMemoryCacheProducerTest {
         .thenReturn(mIntermediateImageReferenceClone);
     when(mMemoryCache.cache(mBitmapMemoryCacheKey, mFinalImageReference))
         .thenReturn(mFinalImageReferenceClone);
+    when(mProducerContext.getId()).thenReturn("id");
     when(mProducerContext.getImageRequest()).thenReturn(mImageRequest);
     when(mProducerContext.getProducerListener()).thenReturn(mProducerListener);
     when(mProducerContext.getLowestPermittedRequestLevel())
