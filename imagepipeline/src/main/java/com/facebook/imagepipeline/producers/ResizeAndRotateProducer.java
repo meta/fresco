@@ -25,6 +25,7 @@ import com.facebook.imagepipeline.common.ResizeOptions;
 import com.facebook.imagepipeline.common.RotationOptions;
 import com.facebook.imagepipeline.image.EncodedImage;
 import com.facebook.imagepipeline.request.ImageRequest;
+import com.facebook.imagepipeline.systrace.FrescoSystrace;
 import com.facebook.imagepipeline.transcoder.DownsampleUtil;
 import com.facebook.imagepipeline.transcoder.ImageTranscodeResult;
 import com.facebook.imagepipeline.transcoder.ImageTranscoder;
@@ -142,10 +143,20 @@ public class ResizeAndRotateProducer implements Producer<EncodedImage> {
 
             @Override
             public void onCancellationRequested() {
-              mJobScheduler.clearJob();
-              mIsCancelled = true;
-              // this only works if it is safe to discard the output of previous producer
-              consumer.onCancellation();
+              final boolean tracedOnCancellationRequested =
+                  FrescoSystrace.beginSectionIfTracing(
+                      "ResizeAndRotateProducer#onCancellationRequested|requestId=",
+                      mProducerContext.getId());
+              try {
+                mJobScheduler.clearJob();
+                mIsCancelled = true;
+                // this only works if it is safe to discard the output of previous producer
+                consumer.onCancellation();
+              } finally {
+                if (tracedOnCancellationRequested) {
+                  FrescoSystrace.endSection();
+                }
+              }
             }
           });
     }
@@ -247,63 +258,72 @@ public class ResizeAndRotateProducer implements Producer<EncodedImage> {
 
     private void doTransform(
         EncodedImage encodedImage, @Status int status, ImageTranscoder imageTranscoder) {
-      mProducerContext.getProducerListener().onProducerStart(mProducerContext, PRODUCER_NAME);
-      ImageRequest imageRequest = mProducerContext.getImageRequest();
-      PooledByteBufferOutputStream outputStream = mPooledByteBufferFactory.newOutputStream();
-      Map<String, String> extraMap = null;
-      EncodedImage ret;
+      final boolean tracedDoTransform =
+          FrescoSystrace.beginSectionIfTracing(
+              "ResizeAndRotateProducer#doTransform|requestId=", mProducerContext.getId());
       try {
-        ImageTranscodeResult result =
-            imageTranscoder.transcode(
-                encodedImage,
-                outputStream,
-                imageRequest.getRotationOptions(),
-                imageRequest.getResizeOptions(),
-                null,
-                DEFAULT_JPEG_QUALITY,
-                encodedImage.getColorSpace());
-
-        if (result.getTranscodeStatus() == TranscodeStatus.TRANSCODING_ERROR) {
-          throw new RuntimeException("Error while transcoding the image");
-        }
-
-        extraMap =
-            this.getExtraMap(
-                encodedImage,
-                imageRequest.getResizeOptions(),
-                result,
-                imageTranscoder.getIdentifier());
-
-        CloseableReference<PooledByteBuffer> ref =
-            CloseableReference.of(outputStream.toByteBuffer());
+        mProducerContext.getProducerListener().onProducerStart(mProducerContext, PRODUCER_NAME);
+        ImageRequest imageRequest = mProducerContext.getImageRequest();
+        PooledByteBufferOutputStream outputStream = mPooledByteBufferFactory.newOutputStream();
+        Map<String, String> extraMap = null;
+        EncodedImage ret;
         try {
-          ret = new EncodedImage(ref);
-          ret.setImageFormat(result.getOutputFormat());
-          try {
-            ret.parseMetaData();
-            mProducerContext
-                .getProducerListener()
-                .onProducerFinishWithSuccess(mProducerContext, PRODUCER_NAME, extraMap);
-            if (result.getTranscodeStatus() != TranscodeStatus.TRANSCODING_NO_RESIZING) {
-              status |= Consumer.IS_RESIZING_DONE;
-            }
-            getConsumer().onNewResult(ret, status);
-          } finally {
-            EncodedImage.closeSafely(ret);
+          ImageTranscodeResult result =
+              imageTranscoder.transcode(
+                  encodedImage,
+                  outputStream,
+                  imageRequest.getRotationOptions(),
+                  imageRequest.getResizeOptions(),
+                  null,
+                  DEFAULT_JPEG_QUALITY,
+                  encodedImage.getColorSpace());
+
+          if (result.getTranscodeStatus() == TranscodeStatus.TRANSCODING_ERROR) {
+            throw new RuntimeException("Error while transcoding the image");
           }
+
+          extraMap =
+              this.getExtraMap(
+                  encodedImage,
+                  imageRequest.getResizeOptions(),
+                  result,
+                  imageTranscoder.getIdentifier());
+
+          CloseableReference<PooledByteBuffer> ref =
+              CloseableReference.of(outputStream.toByteBuffer());
+          try {
+            ret = new EncodedImage(ref);
+            ret.setImageFormat(result.getOutputFormat());
+            try {
+              ret.parseMetaData();
+              mProducerContext
+                  .getProducerListener()
+                  .onProducerFinishWithSuccess(mProducerContext, PRODUCER_NAME, extraMap);
+              if (result.getTranscodeStatus() != TranscodeStatus.TRANSCODING_NO_RESIZING) {
+                status |= Consumer.IS_RESIZING_DONE;
+              }
+              getConsumer().onNewResult(ret, status);
+            } finally {
+              EncodedImage.closeSafely(ret);
+            }
+          } finally {
+            CloseableReference.closeSafely(ref);
+          }
+        } catch (Exception e) {
+          mProducerContext
+              .getProducerListener()
+              .onProducerFinishWithFailure(mProducerContext, PRODUCER_NAME, e, extraMap);
+          if (isLast(status)) {
+            getConsumer().onFailure(e);
+          }
+          return;
         } finally {
-          CloseableReference.closeSafely(ref);
+          outputStream.close();
         }
-      } catch (Exception e) {
-        mProducerContext
-            .getProducerListener()
-            .onProducerFinishWithFailure(mProducerContext, PRODUCER_NAME, e, extraMap);
-        if (isLast(status)) {
-          getConsumer().onFailure(e);
-        }
-        return;
       } finally {
-        outputStream.close();
+        if (tracedDoTransform) {
+          FrescoSystrace.endSection();
+        }
       }
     }
 

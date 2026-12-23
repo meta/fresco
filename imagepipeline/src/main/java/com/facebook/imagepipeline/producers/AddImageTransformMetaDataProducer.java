@@ -8,6 +8,7 @@
 package com.facebook.imagepipeline.producers;
 
 import com.facebook.imagepipeline.image.EncodedImage;
+import com.facebook.imagepipeline.systrace.FrescoSystrace;
 import com.facebook.infer.annotation.Nullsafe;
 import javax.annotation.Nullable;
 
@@ -27,14 +28,18 @@ public class AddImageTransformMetaDataProducer implements Producer<EncodedImage>
 
   @Override
   public void produceResults(Consumer<EncodedImage> consumer, ProducerContext context) {
-    mInputProducer.produceResults(new AddImageTransformMetaDataConsumer(consumer), context);
+    mInputProducer.produceResults(
+        new AddImageTransformMetaDataConsumer(consumer, context.getId()), context);
   }
 
   private static class AddImageTransformMetaDataConsumer
       extends DelegatingConsumer<EncodedImage, EncodedImage> {
 
-    private AddImageTransformMetaDataConsumer(Consumer<EncodedImage> consumer) {
+    private final String mRequestId;
+
+    private AddImageTransformMetaDataConsumer(Consumer<EncodedImage> consumer, String requestId) {
       super(consumer);
+      mRequestId = requestId;
     }
 
     @Override
@@ -44,7 +49,16 @@ public class AddImageTransformMetaDataProducer implements Producer<EncodedImage>
         return;
       }
       if (!EncodedImage.isMetaDataAvailable(newResult)) {
-        newResult.parseMetaData();
+        final boolean tracedParseMetaData =
+            FrescoSystrace.beginSectionIfTracing(
+                "AddImageTransformMetaDataProducer#parseMetaData|requestId=", mRequestId);
+        try {
+          newResult.parseMetaData();
+        } finally {
+          if (tracedParseMetaData) {
+            FrescoSystrace.endSection();
+          }
+        }
       }
       getConsumer().onNewResult(newResult, status);
     }

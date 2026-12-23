@@ -14,6 +14,7 @@ import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import android.util.Pair;
 import com.facebook.common.memory.PooledByteBuffer;
@@ -66,6 +67,7 @@ public class AddImageTransformMetaDataProducerTest {
     mockedBitmapUtil = mockStatic(BitmapUtil.class);
     mockedImageFormatChecker = mockStatic(ImageFormatChecker.class);
     MockitoAnnotations.initMocks(this);
+    when(mProducerContext.getId()).thenReturn("id");
 
     mAddMetaDataProducer = new AddImageTransformMetaDataProducer(mInputProducer);
 

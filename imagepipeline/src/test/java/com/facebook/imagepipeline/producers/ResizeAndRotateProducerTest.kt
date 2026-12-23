@@ -140,6 +140,7 @@ class ResizeAndRotateProducerTest {
 
     testExecutorService = TestExecutorService(fakeClockForWorker)
 
+    doReturn("id").`when`(mProducerContext).id
     doReturn(mImageRequest).`when`(mProducerContext).imageRequest
     doReturn(mProducerListener).`when`(mProducerContext).producerListener
     doReturn(true).`when`(mProducerListener).requiresExtraMap(eq(mProducerContext), anyString())
