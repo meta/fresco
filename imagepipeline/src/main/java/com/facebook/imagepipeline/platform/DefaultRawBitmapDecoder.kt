@@ -22,6 +22,7 @@ import com.facebook.imageformat.DefaultImageFormats
 import com.facebook.imageformat.ImageFormat
 import com.facebook.imageformat.ImageFormatChecker
 import com.facebook.imagepipeline.memory.BitmapPool
+import com.facebook.imagepipeline.systrace.FrescoSystrace
 import com.facebook.imageutils.JfifUtil
 import java.io.ByteArrayInputStream
 import java.io.IOException
@@ -56,10 +57,17 @@ class DefaultRawBitmapDecoder(
     // Fast path for callers that already hold the bytes and use no BitmapPool: decode directly
     // from the array, avoiding the ByteArrayInputStream + BitmapFactory.decodeStream indirection.
     // Gated so the stream-based pooled path is unaffected.
-    if (platformDecoderOptions.preferByteArrayDecode && bitmapPool == null) {
-      return decodeByteArray(data, offset, length, bitmapConfig, sampleSize, colorSpace)
+    FrescoSystrace.traceSection("DefaultRawBitmapDecoder#decodeBytes") {
+      if (platformDecoderOptions.preferByteArrayDecode && bitmapPool == null) {
+        return decodeByteArray(data, offset, length, bitmapConfig, sampleSize, colorSpace)
+      }
+      return decode(
+          ByteArrayInputStream(data, offset, length),
+          bitmapConfig,
+          sampleSize,
+          colorSpace,
+      )
     }
-    return decode(ByteArrayInputStream(data, offset, length), bitmapConfig, sampleSize, colorSpace)
   }
 
   /** Pool-free byte-array decode via [BitmapFactory.decodeByteArray]. */
@@ -83,7 +91,9 @@ class DefaultRawBitmapDecoder(
     if (platformDecoderOptions.enableDecodeDimensionValidation) {
       val boundsOptions = BitmapFactory.Options()
       boundsOptions.inJustDecodeBounds = true
-      BitmapFactory.decodeByteArray(data, offset, length, boundsOptions)
+      FrescoSystrace.traceSection("BitmapFactory#decodeByteArrayBounds") {
+        BitmapFactory.decodeByteArray(data, offset, length, boundsOptions)
+      }
       val w = boundsOptions.outWidth
       val h = boundsOptions.outHeight
       if (w <= 0 || h <= 0 || w > MAX_DECODE_DIMENSION || h > MAX_DECODE_DIMENSION) {
@@ -109,10 +119,15 @@ class DefaultRawBitmapDecoder(
     }
     return try {
       options.inTempStorage = byteBuffer.array()
-      BitmapFactory.decodeByteArray(data, offset, length, options)
+      FrescoSystrace.traceSection("BitmapFactory#decodeByteArray") {
+        BitmapFactory.decodeByteArray(data, offset, length, options)
+      }
     } catch (e: IllegalArgumentException) {
       if (!platformDecoderOptions.enableSampledDecodeRetry) {
-        val decodedBitmap = BitmapFactory.decodeByteArray(data, offset, length)
+        val decodedBitmap =
+            FrescoSystrace.traceSection("BitmapFactory#decodeByteArrayFallback") {
+              BitmapFactory.decodeByteArray(data, offset, length)
+            }
         decodedBitmap
             ?: if (platformDecoderOptions.catchNativeDecoderErrors) {
               FLog.e(TAG, "Native decoder error", e)
@@ -255,6 +270,17 @@ class DefaultRawBitmapDecoder(
       regionToDecode: Rect?,
       colorSpace: ColorSpace?,
   ): Bitmap? {
+    FrescoSystrace.traceSection("DefaultRawBitmapDecoder#decodeStream") {
+      return decodeStreamWithOptions(inputStream, options, regionToDecode, colorSpace)
+    }
+  }
+
+  private fun decodeStreamWithOptions(
+      inputStream: InputStream,
+      options: BitmapFactory.Options,
+      regionToDecode: Rect?,
+      colorSpace: ColorSpace?,
+  ): Bitmap? {
     var targetWidth = options.outWidth
     var targetHeight = options.outHeight
 
@@ -288,9 +314,11 @@ class DefaultRawBitmapDecoder(
           !platformDecoderOptions.avoidPoolGet && bitmapPool != null && bitmapSizeCalculator != null
       ) {
         val sizeInBytes = bitmapSizeCalculator.invoke(targetWidth, targetHeight, options)
-        bitmapToReuse =
-            bitmapPool.get(sizeInBytes)
-                ?: throw NullPointerException("BitmapPool.get returned null")
+        val pooledBitmap =
+            FrescoSystrace.traceSection("BitmapPool#get") {
+              bitmapPool.get(sizeInBytes)
+            }
+        bitmapToReuse = pooledBitmap ?: throw NullPointerException("BitmapPool.get returned null")
       }
     }
 
@@ -319,9 +347,13 @@ class DefaultRawBitmapDecoder(
           var bitmapRegionDecoder: BitmapRegionDecoder? = null
           try {
             bitmapToReuse.reconfigure(targetWidth, targetHeight, options.inPreferredConfig)
-            bitmapRegionDecoder = BitmapRegionDecoder.newInstance(inputStream, true)
+            FrescoSystrace.traceSection("BitmapRegionDecoder#newInstance") {
+              bitmapRegionDecoder = BitmapRegionDecoder.newInstance(inputStream, true)
+            }
             if (bitmapRegionDecoder != null) {
-              decodedBitmap = bitmapRegionDecoder.decodeRegion(regionToDecode, options)
+              FrescoSystrace.traceSection("BitmapRegionDecoder#decodeRegion") {
+                decodedBitmap = bitmapRegionDecoder.decodeRegion(regionToDecode, options)
+              }
             }
           } catch (e: IOException) {
             FLog.e(TAG, "Could not decode region %s, decoding full bitmap instead.", regionToDecode)
@@ -339,7 +371,9 @@ class DefaultRawBitmapDecoder(
         }
         try {
           options.inTempStorage = byteBuffer.array()
-          decodedBitmap = BitmapFactory.decodeStream(inputStream, null, options)
+          FrescoSystrace.traceSection("BitmapFactory#decodeStream") {
+            decodedBitmap = BitmapFactory.decodeStream(inputStream, null, options)
+          }
         } finally {
           decodeBuffers.release(byteBuffer)
         }
@@ -351,7 +385,11 @@ class DefaultRawBitmapDecoder(
       try {
         if (!platformDecoderOptions.enableSampledDecodeRetry) {
           inputStream.reset()
-          return BitmapFactory.decodeStream(inputStream) ?: throw e
+          val fallbackBitmap =
+              FrescoSystrace.traceSection("BitmapFactory#decodeStreamFallback") {
+                BitmapFactory.decodeStream(inputStream)
+              }
+          return fallbackBitmap ?: throw e
         }
         return retryDecode(options.inSampleSize, e, throwOnExhaustion = true) { retryOptions ->
           inputStream.reset()
@@ -474,15 +512,20 @@ class DefaultRawBitmapDecoder(
         try {
           val sampledBitmap =
               if (sampleSize > 1) {
-                try {
-                  decode(BitmapFactory.Options().apply { inSampleSize = sampleSize })
-                } catch (e: IllegalArgumentException) {
-                  null
+                FrescoSystrace.traceSection("DefaultRawBitmapDecoder#retryDecodeSampled") {
+                  try {
+                    decode(BitmapFactory.Options().apply { inSampleSize = sampleSize })
+                  } catch (e: IllegalArgumentException) {
+                    null
+                  }
                 }
               } else {
                 null
               }
-          sampledBitmap ?: decode(null)
+          sampledBitmap
+              ?: FrescoSystrace.traceSection("DefaultRawBitmapDecoder#retryDecodeFull") {
+                decode(null)
+              }
         } catch (e: RuntimeException) {
           if (!platformDecoderOptions.catchNativeDecoderErrors) throw e
           FLog.e(TAG, "Native decoder error", e)
@@ -528,21 +571,23 @@ class DefaultRawBitmapDecoder(
       length: Int,
       isJpegComplete: Boolean,
   ): Bitmap? {
-    val options = buildDecodeOptions(sampleSize, prePassStream, bitmapConfig)
-    var stream = jpegStream
-    if (encodedImageSize > length) {
-      stream = LimitedInputStream(stream, length)
-    }
-    if (!isJpegComplete) {
-      stream = TailAppendingInputStream(stream, EOI_TAIL)
-    }
-    return try {
-      decode(stream, options, regionToDecode, colorSpace)
-    } finally {
-      try {
-        stream.close()
-      } catch (e: IOException) {
-        e.printStackTrace()
+    FrescoSystrace.traceSection("DefaultRawBitmapDecoder#decodeJpeg") {
+      val options = buildDecodeOptions(sampleSize, prePassStream, bitmapConfig)
+      var stream = jpegStream
+      if (encodedImageSize > length) {
+        stream = LimitedInputStream(stream, length)
+      }
+      if (!isJpegComplete) {
+        stream = TailAppendingInputStream(stream, EOI_TAIL)
+      }
+      return try {
+        decode(stream, options, regionToDecode, colorSpace)
+      } finally {
+        try {
+          stream.close()
+        } catch (e: IOException) {
+          e.printStackTrace()
+        }
       }
     }
   }
@@ -570,7 +615,9 @@ class DefaultRawBitmapDecoder(
       options.inMutable = false
     }
     if (prePassStream != null) {
-      BitmapFactory.decodeStream(prePassStream, null, options)
+      FrescoSystrace.traceSection("BitmapFactory#decodeStreamBounds") {
+        BitmapFactory.decodeStream(prePassStream, null, options)
+      }
       if (options.outWidth == -1 || options.outHeight == -1) {
         throw IllegalArgumentException()
       }

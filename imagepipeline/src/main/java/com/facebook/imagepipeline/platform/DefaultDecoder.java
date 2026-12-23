@@ -20,6 +20,7 @@ import com.facebook.imagepipeline.bitmaps.SimpleBitmapReleaser;
 import com.facebook.imagepipeline.image.EncodedImage;
 import com.facebook.imagepipeline.memory.BitmapPool;
 import com.facebook.imagepipeline.memory.DummyBitmapPool;
+import com.facebook.imagepipeline.systrace.FrescoSystrace;
 import com.facebook.infer.annotation.Nullsafe;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
@@ -85,6 +86,10 @@ public abstract class DefaultDecoder implements PlatformDecoder {
       @Nullable Rect regionToDecode,
       @Nullable final ColorSpace colorSpace) {
     boolean retryOnFail = bitmapConfig != Bitmap.Config.ARGB_8888;
+    final boolean tracedDecodeFromEncodedImage = FrescoSystrace.isTracing();
+    if (tracedDecodeFromEncodedImage) {
+      FrescoSystrace.beginSection("DefaultDecoder#decodeFromEncodedImage");
+    }
     try {
       InputStream stream = Preconditions.checkNotNull(encodedImage.getInputStream());
       Bitmap decodedBitmap =
@@ -98,10 +103,24 @@ public abstract class DefaultDecoder implements PlatformDecoder {
       return wrapBitmap(decodedBitmap);
     } catch (RuntimeException re) {
       if (retryOnFail) {
-        return decodeFromEncodedImageWithColorSpace(
-            encodedImage, Bitmap.Config.ARGB_8888, regionToDecode, colorSpace);
+        final boolean tracedRetryWithArgb8888 = FrescoSystrace.isTracing();
+        if (tracedRetryWithArgb8888) {
+          FrescoSystrace.beginSection("DefaultDecoder#retryWithArgb8888");
+        }
+        try {
+          return decodeFromEncodedImageWithColorSpace(
+              encodedImage, Bitmap.Config.ARGB_8888, regionToDecode, colorSpace);
+        } finally {
+          if (tracedRetryWithArgb8888) {
+            FrescoSystrace.endSection();
+          }
+        }
       }
       throw re;
+    } finally {
+      if (tracedDecodeFromEncodedImage) {
+        FrescoSystrace.endSection();
+      }
     }
   }
 
@@ -130,6 +149,10 @@ public abstract class DefaultDecoder implements PlatformDecoder {
     boolean retryOnFail = bitmapConfig != Bitmap.Config.ARGB_8888;
     InputStream jpegDataStream = encodedImage.getInputStream();
     Preconditions.checkNotNull(jpegDataStream);
+    final boolean tracedDecodeJPEGFromEncodedImage = FrescoSystrace.isTracing();
+    if (tracedDecodeJPEGFromEncodedImage) {
+      FrescoSystrace.beginSection("DefaultDecoder#decodeJPEGFromEncodedImage");
+    }
     try {
       Bitmap decodedBitmap =
           mRawBitmapDecoder.decodeJpeg(
@@ -145,10 +168,24 @@ public abstract class DefaultDecoder implements PlatformDecoder {
       return wrapBitmap(decodedBitmap);
     } catch (RuntimeException re) {
       if (retryOnFail) {
-        return decodeJPEGFromEncodedImageWithColorSpace(
-            encodedImage, Bitmap.Config.ARGB_8888, regionToDecode, length, colorSpace);
+        final boolean tracedRetryWithArgb8888 = FrescoSystrace.isTracing();
+        if (tracedRetryWithArgb8888) {
+          FrescoSystrace.beginSection("DefaultDecoder#retryWithArgb8888");
+        }
+        try {
+          return decodeJPEGFromEncodedImageWithColorSpace(
+              encodedImage, Bitmap.Config.ARGB_8888, regionToDecode, length, colorSpace);
+        } finally {
+          if (tracedRetryWithArgb8888) {
+            FrescoSystrace.endSection();
+          }
+        }
       }
       throw re;
+    } finally {
+      if (tracedDecodeJPEGFromEncodedImage) {
+        FrescoSystrace.endSection();
+      }
     }
   }
 
