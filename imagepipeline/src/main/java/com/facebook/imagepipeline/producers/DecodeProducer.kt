@@ -34,6 +34,7 @@ import com.facebook.imagepipeline.image.QualityInfo
 import com.facebook.imagepipeline.producers.JobScheduler.JobRunnable
 import com.facebook.imagepipeline.request.ImageRequest
 import com.facebook.imagepipeline.request.ImageRequestBuilder
+import com.facebook.imagepipeline.systrace.FrescoSystrace
 import com.facebook.imagepipeline.systrace.FrescoSystrace.traceSection
 import com.facebook.imagepipeline.transcoder.DownsampleUtil
 import com.facebook.imageutils.BitmapUtil
@@ -128,58 +129,65 @@ class DecodeProducer(
       encodedImage.sampleSize = sampleSize
     }
 
-    override fun onNewResultImpl(newResult: EncodedImage?, @Consumer.Status status: Int): Unit =
-        traceSection("DecodeProducer#onNewResultImpl") {
-          val isLast = isLast(status)
-          if (isLast) {
-            if (newResult == null) {
-              val cacheHit =
-                  producerContext.getExtra<Boolean>(ProducerConstants.EXTRA_CACHED_VALUE_FOUND) ==
-                      true
-              val fullFetch =
-                  producerContext.lowestPermittedRequestLevel ==
-                      ImageRequest.RequestLevel.FULL_FETCH
+    override fun onNewResultImpl(newResult: EncodedImage?, @Consumer.Status status: Int) {
+      traceSection("DecodeProducer#onNewResult|requestId=", producerContext.id) {
+        val isLast = isLast(status)
+        if (isLast) {
+          if (newResult == null) {
+            val cacheHit =
+                producerContext.getExtra<Boolean>(ProducerConstants.EXTRA_CACHED_VALUE_FOUND) ==
+                    true
+            val fullFetch =
+                producerContext.lowestPermittedRequestLevel == ImageRequest.RequestLevel.FULL_FETCH
 
-              val exception =
-                  if (
-                      !fullFetch &&
-                          !cacheHit &&
-                          producerContext.imagePipelineConfig.experiments
-                              .throwCacheMissExceptionOnCacheMiss
-                  )
-                      CacheMissException("Image not found in cache")
-                  else ExceptionWithNoStacktrace("Encoded image is null.")
-              handleError(exception)
-              return
-            } else if (!newResult.isValid) {
-              handleError(ExceptionWithNoStacktrace("Encoded image is not valid."))
-              return
-            }
-          }
-          if (!updateDecodeJob(newResult, status)) {
+            val exception =
+                if (
+                    !fullFetch &&
+                        !cacheHit &&
+                        producerContext.imagePipelineConfig.experiments
+                            .throwCacheMissExceptionOnCacheMiss
+                )
+                    CacheMissException("Image not found in cache")
+                else ExceptionWithNoStacktrace("Encoded image is null.")
+            handleError(exception)
+            return
+          } else if (!newResult.isValid) {
+            handleError(ExceptionWithNoStacktrace("Encoded image is not valid."))
             return
           }
-          val isPlaceholder = statusHasFlag(status, Consumer.IS_PLACEHOLDER)
-          val scheduleIntermediateResult =
-              producerContext.isIntermediateResultExpected &&
-                  (!producerContext.imagePipelineConfig.experiments
-                      .skipNonJpegIntermediateDecodeScheduling ||
-                      newResult?.imageFormat === DefaultImageFormats.JPEG)
-          if (isLast || isPlaceholder || scheduleIntermediateResult) {
-            jobScheduler.scheduleJob()
-          }
         }
+        if (!updateDecodeJob(newResult, status)) {
+          return
+        }
+        val isPlaceholder = statusHasFlag(status, Consumer.IS_PLACEHOLDER)
+        val scheduleIntermediateResult =
+            producerContext.isIntermediateResultExpected &&
+                (!producerContext.imagePipelineConfig.experiments
+                    .skipNonJpegIntermediateDecodeScheduling ||
+                    newResult?.imageFormat === DefaultImageFormats.JPEG)
+        if (isLast || isPlaceholder || scheduleIntermediateResult) {
+          jobScheduler.scheduleJob()
+        }
+      }
+    }
 
     override fun onProgressUpdateImpl(progress: Float) {
       super.onProgressUpdateImpl(progress * 0.99f)
     }
 
     override fun onFailureImpl(t: Throwable) {
-      handleError(t)
+      FrescoSystrace.traceSection("DecodeProducer#onFailureImpl|requestId=", producerContext.id) {
+        handleError(t)
+      }
     }
 
     override fun onCancellationImpl() {
-      handleCancellation()
+      FrescoSystrace.traceSection(
+          "DecodeProducer#onCancellationImpl|requestId=",
+          producerContext.id,
+      ) {
+        handleCancellation()
+      }
     }
 
     /** Updates the decode job. */
@@ -476,31 +484,33 @@ class DecodeProducer(
 
     init {
       val job = JobRunnable { encodedImage, status ->
-        if (encodedImage != null) {
-          val request = producerContext.imageRequest
-          producerContext.putExtra(HasExtraData.KEY_IMAGE_FORMAT, encodedImage.imageFormat.name)
-          encodedImage.source = request.sourceUri.toString()
+        FrescoSystrace.traceSection("DecodeProducer#decodeJob|requestId=", producerContext.id) {
+          if (encodedImage != null) {
+            val request = producerContext.imageRequest
+            producerContext.putExtra(HasExtraData.KEY_IMAGE_FORMAT, encodedImage.imageFormat.name)
+            encodedImage.source = request.sourceUri.toString()
 
-          val requestDownsampleMode = request.downsampleOverride ?: downsampleMode
-          val isResizingDone = statusHasFlag(status, Consumer.IS_RESIZING_DONE)
-          val shouldAdjustSampleSize =
-              (requestDownsampleMode == DownsampleMode.ALWAYS ||
-                  (requestDownsampleMode == DownsampleMode.AUTO && !isResizingDone)) &&
-                  (downsampleEnabledForNetwork || !UriUtil.isNetworkUri(request.sourceUri))
-          if (shouldAdjustSampleSize) {
-            encodedImage.sampleSize =
-                DownsampleUtil.determineSampleSize(
-                    request.rotationOptions,
-                    request.resizeOptions,
-                    encodedImage,
-                    maxBitmapDimension,
-                )
-          }
+            val requestDownsampleMode = request.downsampleOverride ?: downsampleMode
+            val isResizingDone = statusHasFlag(status, Consumer.IS_RESIZING_DONE)
+            val shouldAdjustSampleSize =
+                (requestDownsampleMode == DownsampleMode.ALWAYS ||
+                    (requestDownsampleMode == DownsampleMode.AUTO && !isResizingDone)) &&
+                    (downsampleEnabledForNetwork || !UriUtil.isNetworkUri(request.sourceUri))
+            if (shouldAdjustSampleSize) {
+              encodedImage.sampleSize =
+                  DownsampleUtil.determineSampleSize(
+                      request.rotationOptions,
+                      request.resizeOptions,
+                      encodedImage,
+                      maxBitmapDimension,
+                  )
+            }
 
-          if (producerContext.imagePipelineConfig.experiments.downsampleIfLargeBitmap) {
-            maybeIncreaseSampleSize(encodedImage)
+            if (producerContext.imagePipelineConfig.experiments.downsampleIfLargeBitmap) {
+              maybeIncreaseSampleSize(encodedImage)
+            }
+            doDecode(encodedImage, status, lastScheduledScanNumber)
           }
-          doDecode(encodedImage, status, lastScheduledScanNumber)
         }
       }
       jobScheduler =
