@@ -9,6 +9,7 @@ package com.facebook.imagepipeline.producers
 
 import android.util.Pair
 import com.facebook.common.internal.Preconditions
+import com.facebook.imagepipeline.systrace.FrescoSystrace
 import com.facebook.infer.annotation.Nullsafe
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.Executor
@@ -92,10 +93,15 @@ class ThrottlingProducer<T>(
 
       if (nextRequestPair != null) {
         mExecutor.execute {
-          produceResultsInternal(
-              nextRequestPair.first,
-              nextRequestPair.second,
-          )
+          FrescoSystrace.traceSection(
+              "ThrottlingProducer#dequeued|requestId=",
+              nextRequestPair.second.id,
+          ) {
+            produceResultsInternal(
+                nextRequestPair.first,
+                nextRequestPair.second,
+            )
+          }
         }
       }
     }

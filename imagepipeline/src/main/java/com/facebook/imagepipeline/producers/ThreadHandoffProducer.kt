@@ -8,6 +8,7 @@
 package com.facebook.imagepipeline.producers
 
 import com.facebook.imagepipeline.instrumentation.FrescoInstrumenter
+import com.facebook.imagepipeline.systrace.FrescoSystrace
 import com.facebook.imagepipeline.systrace.FrescoSystrace.traceSection
 import java.lang.Exception
 
@@ -30,8 +31,13 @@ class ThreadHandoffProducer<T>(
       val statefulRunnable: StatefulProducerRunnable<T> =
           object : StatefulProducerRunnable<T>(consumer, producerListener, context, PRODUCER_NAME) {
             override fun onSuccess(result: T?) {
-              producerListener.onProducerFinishWithSuccess(context, PRODUCER_NAME, null)
-              inputProducer.produceResults(consumer, context)
+              FrescoSystrace.traceSection(
+                  "ThreadHandoffProducer#handedOff|requestId=",
+                  context.id,
+              ) {
+                producerListener.onProducerFinishWithSuccess(context, PRODUCER_NAME, null)
+                inputProducer.produceResults(consumer, context)
+              }
             }
 
             override fun disposeResult(result: T?) = Unit

@@ -9,6 +9,7 @@ package com.facebook.imagepipeline.producers
 
 import com.facebook.common.references.CloseableReference
 import com.facebook.imagepipeline.image.CloseableImage
+import com.facebook.imagepipeline.systrace.FrescoSystrace
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeUnit.MILLISECONDS
@@ -25,15 +26,21 @@ class DelayProducer(
       consumer: Consumer<CloseableReference<CloseableImage>>,
       context: ProducerContext,
   ) {
-    val request = context.imageRequest
-    if (backgroundTasksExecutor != null) {
-      backgroundTasksExecutor.schedule(
-          Runnable { inputProducer.produceResults(consumer, context) },
-          request.delayMs.toLong(),
-          TimeUnit.MILLISECONDS,
-      )
-    } else {
-      inputProducer.produceResults(consumer, context)
+    FrescoSystrace.traceSection("DelayProducer#produceResults|requestId=", context.id) {
+      val request = context.imageRequest
+      if (backgroundTasksExecutor != null) {
+        backgroundTasksExecutor.schedule(
+            Runnable {
+              FrescoSystrace.traceSection("DelayProducer#delayElapsed|requestId=", context.id) {
+                inputProducer.produceResults(consumer, context)
+              }
+            },
+            request.delayMs.toLong(),
+            TimeUnit.MILLISECONDS,
+        )
+      } else {
+        inputProducer.produceResults(consumer, context)
+      }
     }
   }
 }

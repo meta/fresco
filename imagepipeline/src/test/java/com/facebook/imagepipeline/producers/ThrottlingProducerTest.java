@@ -42,7 +42,7 @@ public class ThrottlingProducerTest {
   private final Consumer<Object>[] mConsumers = new Consumer[5];
   private final ProducerContext[] mProducerContexts = new ProducerContext[5];
   private final ProducerListener2[] mProducerListeners = new ProducerListener2[5];
-  private final String[] mRequestIds = new String[5];
+  private final String[] mRequestIds = {"id0", "id1", "id2", "id3", "id4"};
   private final Consumer<Object>[] mThrottlerConsumers = new Consumer[5];
   private final Object[] mResults = new Object[5];
   private ThrottlingProducer<Object> mThrottlingProducer;

@@ -51,15 +51,78 @@ object FrescoSystrace {
     instance.endSection()
   }
 
+  /** Traces [block]. Use this for constant names: [name] is evaluated even when not tracing. */
   inline fun <T> traceSection(name: String, block: () -> T): T {
-    if (!isTracing()) {
-      return block()
-    }
-
-    beginSection(name)
+    val traced = beginSectionIfTracing(name)
     try {
       return block()
     } finally {
+      endSectionIf(traced)
+    }
+  }
+
+  /** Traces [block] as [prefix] followed by [id], which are only joined while tracing. */
+  inline fun <T> traceSection(prefix: String, id: String?, block: () -> T): T {
+    val traced = beginSectionIfTracing(prefix, id)
+    try {
+      return block()
+    } finally {
+      endSectionIf(traced)
+    }
+  }
+
+  /** Traces [block] as [prefix] followed by [id], which are only joined while tracing. */
+  inline fun <T> traceSection(prefix: String, id: Long, block: () -> T): T {
+    val traced = beginSectionIfTracing(prefix, id)
+    try {
+      return block()
+    } finally {
+      endSectionIf(traced)
+    }
+  }
+
+  /**
+   * Traces [block] with a name that is only built while tracing. Prefer the overloads that take an
+   * id when the name has a single value: they add less code to the caller.
+   */
+  inline fun <T> traceSection(name: () -> String, block: () -> T): T {
+    val traced = isTracing()
+    if (traced) {
+      beginSection(name())
+    }
+    try {
+      return block()
+    } finally {
+      endSectionIf(traced)
+    }
+  }
+
+  // The functions below are not inline, to keep the code that traceSection adds to callers small.
+
+  @PublishedApi
+  @JvmStatic
+  internal fun beginSectionIfTracing(name: String): Boolean {
+    if (!isTracing()) {
+      return false
+    }
+    beginSection(name)
+    return true
+  }
+
+  @PublishedApi
+  @JvmStatic
+  internal fun beginSectionIfTracing(prefix: String, id: Long): Boolean {
+    if (!isTracing()) {
+      return false
+    }
+    beginSection(prefix + id)
+    return true
+  }
+
+  @PublishedApi
+  @JvmStatic
+  internal fun endSectionIf(traced: Boolean) {
+    if (traced) {
       endSection()
     }
   }

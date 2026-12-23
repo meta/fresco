@@ -12,6 +12,7 @@ import androidx.annotation.VisibleForTesting;
 import com.facebook.imageformat.ImageFormat;
 import com.facebook.imagepipeline.image.EncodedImage;
 import com.facebook.imagepipeline.instrumentation.FrescoInstrumenter;
+import com.facebook.imagepipeline.systrace.FrescoSystrace;
 import com.facebook.infer.annotation.FalseOnNull;
 import com.facebook.infer.annotation.Nullsafe;
 import java.util.concurrent.Executor;
@@ -110,14 +111,36 @@ public class JobScheduler {
         new Runnable() {
           @Override
           public void run() {
-            doJob();
+            // requestId is not traced for now: callers that do not pass an id would trace "null".
+            final boolean tracedDoJob = FrescoSystrace.isTracing();
+            if (tracedDoJob) {
+              FrescoSystrace.beginSection("JobScheduler#doJob");
+            }
+            try {
+              doJob();
+            } finally {
+              if (tracedDoJob) {
+                FrescoSystrace.endSection();
+              }
+            }
           }
         };
     mSubmitJobRunnable =
         new Runnable() {
           @Override
           public void run() {
-            submitJob();
+            // requestId is not traced for now: callers that do not pass an id would trace "null".
+            final boolean tracedSubmitJob = FrescoSystrace.isTracing();
+            if (tracedSubmitJob) {
+              FrescoSystrace.beginSection("JobScheduler#submitJob");
+            }
+            try {
+              submitJob();
+            } finally {
+              if (tracedSubmitJob) {
+                FrescoSystrace.endSection();
+              }
+            }
           }
         };
     mEncodedImage = null;
