@@ -27,6 +27,7 @@ import com.facebook.fresco.ui.common.ImagePerfDataListener
 import com.facebook.fresco.ui.common.ImagePerfDataNotifier
 import com.facebook.fresco.ui.common.ImagePerfNotifier
 import com.facebook.fresco.ui.common.OnFadeListener
+import com.facebook.fresco.ui.common.VitoUtils
 import com.facebook.fresco.ui.common.VitoUtils.generateIdentifier
 import com.facebook.fresco.urimod.asDimensions
 import com.facebook.fresco.vito.core.FrescoController2
@@ -52,6 +53,7 @@ import com.facebook.imagepipeline.image.CloseableImage
 import com.facebook.imagepipeline.image.CloseableStaticBitmap
 import com.facebook.imagepipeline.image.ImageInfoImpl
 import com.facebook.imagepipeline.image.ImmutableQualityInfo
+import com.facebook.imagepipeline.systrace.FrescoSystrace
 import java.util.concurrent.Executor
 
 open class FrescoController2Impl(
@@ -93,242 +95,276 @@ open class FrescoController2Impl(
       viewportDimensions: Rect?,
       vitoImageRequestListener: VitoImageRequestListener?,
   ): Boolean {
-    if (drawable !is FrescoDrawable2Impl) {
-      FLog.e(TAG, "Drawable not supported $drawable")
-      return false
-    }
-    // Fast path for null-URIs. Two entry points: (a) the existing global
-    // `fastPathForEmptyRequests` toggle, or (b) a per-source opt-in via
-    // `EmptyImageSource.isExpectedEmpty` (callers who know "no image" is the legitimate outcome and
-    // want it counted as onEmptyEvent rather than onFailure). The config read is the LAST condition
-    // so (b) only exercises the new path when the source is genuinely expected-empty.
-    val emptySource = imageRequest.imageSource as? EmptyImageSource
-    if (
-        emptySource != null &&
-            (config.fastPathForEmptyRequests() ||
-                (emptySource.isExpectedEmpty && config.handleExpectedEmptyImageSource()))
+    FrescoSystrace.traceSection(
+        "FrescoController2Impl#fetch|vId=",
+        imageRequest.vitoRequestId,
     ) {
-      emptyRequestFastPath(drawable, imageRequest, callerContext)
-      return true
-    }
+      if (drawable !is FrescoDrawable2Impl) {
+        FLog.e(TAG, "Drawable not supported $drawable")
+        return false
+      }
+      // Fast path for null-URIs. Two entry points: (a) the existing global
+      // `fastPathForEmptyRequests` toggle, or (b) a per-source opt-in via
+      // `EmptyImageSource.isExpectedEmpty` (callers who know "no image" is the legitimate outcome
+      // and want it counted as onEmptyEvent rather than onFailure). The config read is the LAST
+      // condition so (b) only exercises the new path when the source is genuinely expected-empty.
+      val emptySource = imageRequest.imageSource as? EmptyImageSource
+      if (
+          emptySource != null &&
+              (config.fastPathForEmptyRequests() ||
+                  (emptySource.isExpectedEmpty && config.handleExpectedEmptyImageSource()))
+      ) {
+        emptyRequestFastPath(drawable, imageRequest, callerContext)
+        return true
+      }
 
-    // Save viewport dimension for future use
-    drawable.viewportDimensions = viewportDimensions
+      // Save viewport dimension for future use
+      drawable.viewportDimensions = viewportDimensions
 
-    if (config.enableRetriggerListenersIfImageAlreadySet()) {
-      drawable.retriggerListenersIfImageAlreadySet = true
-    }
+      if (config.enableRetriggerListenersIfImageAlreadySet()) {
+        drawable.retriggerListenersIfImageAlreadySet = true
+      }
 
-    val forceReload = drawable.forceReloadIfImageAlreadySet
-    val retriggerListeners = drawable.retriggerListenersIfImageAlreadySet
+      val forceReload = drawable.forceReloadIfImageAlreadySet
+      val retriggerListeners = drawable.retriggerListenersIfImageAlreadySet
 
-    // Check if we already fetched the image
-    if (
-        !forceReload &&
-            isAlreadyLoadingImage(drawable, imageRequest) {
-              drawable.retryWithKeptRequest = {
-                fetch(
-                    drawable,
-                    imageRequest,
-                    callerContext,
-                    contextChain,
-                    listener,
-                    perfDataListener,
-                    onFadeListener,
-                    viewportDimensions,
-                    vitoImageRequestListener,
-                )
+      // Check if we already fetched the image
+      if (
+          !forceReload &&
+              isAlreadyLoadingImage(drawable, imageRequest) {
+                drawable.retryWithKeptRequest = {
+                  fetch(
+                      drawable,
+                      imageRequest,
+                      callerContext,
+                      contextChain,
+                      listener,
+                      perfDataListener,
+                      onFadeListener,
+                      viewportDimensions,
+                      vitoImageRequestListener,
+                  )
+                }
               }
-            }
-    ) {
-      drawable.cancelReleaseNextFrame()
-      drawable.cancelReleaseDelayed()
-      drawable.internalListener.onRebindLocalVitoImageRequestListener(
-          vitoImageRequestListener,
-          drawable.imageId,
-          drawable.imageRequest,
-          drawable.hasImage(),
-      )
-      if (retriggerListeners) {
-        val submitExtras = obtainExtras(null, null, drawable, imageRequest)
-        drawable.internalListener.onSubmit(
+      ) {
+        drawable.cancelReleaseNextFrame()
+        drawable.cancelReleaseDelayed()
+        drawable.internalListener.onRebindLocalVitoImageRequestListener(
+            vitoImageRequestListener,
             drawable.imageId,
-            imageRequest,
-            callerContext,
-            submitExtras,
+            drawable.imageRequest,
+            drawable.hasImage(),
         )
-        drawable.imagePerfListener.onImageFetch(drawable)
-        val actualImageDrawable = drawable.actualImageDrawable
-        if (actualImageDrawable != null) {
-          val finalExtras = drawable.tempFinalImageExtras
-          if (finalExtras != null) {
-            val imageInfoExtras: Map<String, Any> = finalExtras.imageExtras ?: HashMap()
-            drawable.internalListener.replayFinalImageSet(
-                drawable.imageId,
-                imageRequest,
-                ImageOrigin.LOCAL,
-                ImageInfoImpl(
-                    actualImageDrawable.intrinsicWidth,
-                    actualImageDrawable.intrinsicHeight,
-                    0,
-                    ImmutableQualityInfo.FULL_QUALITY,
-                    imageInfoExtras,
-                ),
-                finalExtras,
-                actualImageDrawable,
+        if (retriggerListeners) {
+          val submitExtras = obtainExtras(null, null, drawable, imageRequest)
+          drawable.internalListener.onSubmit(
+              drawable.imageId,
+              imageRequest,
+              callerContext,
+              submitExtras,
+          )
+          drawable.imagePerfListener.onImageFetch(drawable)
+          val actualImageDrawable = drawable.actualImageDrawable
+          if (actualImageDrawable != null) {
+            val finalExtras = drawable.tempFinalImageExtras
+            if (finalExtras != null) {
+              val imageInfoExtras: Map<String, Any> = finalExtras.imageExtras ?: HashMap()
+              drawable.internalListener.replayFinalImageSet(
+                  drawable.imageId,
+                  imageRequest,
+                  ImageOrigin.LOCAL,
+                  ImageInfoImpl(
+                      actualImageDrawable.intrinsicWidth,
+                      actualImageDrawable.intrinsicHeight,
+                      0,
+                      ImmutableQualityInfo.FULL_QUALITY,
+                      imageInfoExtras,
+                  ),
+                  finalExtras,
+                  actualImageDrawable,
+              )
+              drawable.imagePerfListener.onImageSuccess(drawable, true)
+            }
+          }
+        }
+        return true // already set
+      }
+      if (drawable.isFetchSubmitted) {
+        drawable.imagePerfListener.onDrawableReconfigured(drawable)
+        if (config.fixReleaseOfReplacedLoadingRequest()) {
+          drawable.notifyPendingReleaseOfLoadingRequest()
+        }
+      }
+      // We didn't -> Reset everything
+      drawable.close()
+      if (forceReload) {
+        drawable.forceReloadIfImageAlreadySet = true
+      }
+      if (retriggerListeners) {
+        drawable.retriggerListenersIfImageAlreadySet = retriggerListeners
+      }
+      // Basic setup
+      drawable.drawableDataSubscriber = this
+      drawable.imageRequest = imageRequest
+      drawable.callerContext = callerContext
+      drawable.imageListener = listener
+      drawable.setVitoImageRequestListener(globalImageListener)
+      drawable.setLocalVitoImageRequestListener(vitoImageRequestListener)
+
+      // Setup local perf data listener
+      if (perfDataListener != null) {
+        val localPerfStateListener: ImagePerfNotifier = ImagePerfDataNotifier(perfDataListener)
+        drawable.internalListener.setLocalImagePerfStateListener(localPerfStateListener)
+      } else {
+        drawable.internalListener.setLocalImagePerfStateListener(null)
+      }
+      drawable.setOnFadeListener(onFadeListener)
+
+      // Set layers that are always visible
+      drawable.setOverlayDrawable(
+          hierarcher.buildOverlayDrawable(imageRequest.resources, imageRequest.imageOptions),
+      )
+
+      // We're fetching a new image, so we're updating the ID
+      val imageId = generateIdentifier()
+      drawable.imageId = imageId
+      val extras = obtainExtras(null, null, drawable, imageRequest)
+
+      // Notify listeners that we're about to fetch an image
+      drawable.internalListener.onSubmit(imageId, imageRequest, callerContext, extras)
+      drawable.imagePerfListener.onImageFetch(drawable)
+
+      // Direct bitmap available
+      if (imageRequest.imageSource is BitmapImageSource) {
+        val bitmap = (imageRequest.imageSource as BitmapImageSource).bitmap
+        val closeableBitmap: CloseableBitmap =
+            CloseableStaticBitmap.of(
+                bitmap,
+                { _: Bitmap? -> },
+                ImmutableQualityInfo.FULL_QUALITY,
+                0,
             )
-            drawable.imagePerfListener.onImageSuccess(drawable, true)
+        val bitmapRef = CloseableReference.of<CloseableImage>(closeableBitmap)
+        return try {
+          drawable.imageOrigin = ImageOrigin.MEMORY_BITMAP
+          // Immediately display the actual image.
+          setActualImage(drawable, imageRequest, bitmapRef, true, null)
+          drawable.setFetchSubmitted(true)
+          true
+        } finally {
+          CloseableReference.closeSafely(bitmapRef)
+        }
+      } else if (imageRequest.imageSource is ColorImageSource) {
+        setActualDrawable(
+            drawable,
+            imageRequest,
+            extras,
+            ColorDrawable((imageRequest.imageSource as ColorImageSource).color),
+        )
+        return true
+      } else if (imageRequest.imageSource is DrawableImageSource) {
+        setActualDrawable(
+            drawable,
+            imageRequest,
+            extras,
+            (imageRequest.imageSource as DrawableImageSource).drawable,
+        )
+        return true
+      } else if (imageRequest.imageSource is DrawableResImageSource) {
+        setActualDrawable(
+            drawable,
+            imageRequest,
+            extras,
+            (imageRequest.imageSource as DrawableResImageSource).createDrawable(
+                imageRequest.resources,
+            ),
+        )
+        return true
+      }
+
+      // Check if the image is in cache
+      val cachedImage =
+          FrescoSystrace.traceSection(
+              {
+                "FrescoController2Impl#getCachedImage|uid=" +
+                    VitoUtils.getStringId(imageId) +
+                    "|vId=" +
+                    imageRequest.vitoRequestId
+              },
+          ) {
+            imagePipeline.getCachedImage(imageRequest)
+          }
+      var needsPlaceholderDrawable = true
+      try {
+        if (CloseableReference.isValid(cachedImage)) {
+          drawable.imageOrigin = ImageOrigin.MEMORY_BITMAP_SHORTCUT
+          val isIntermediateImage =
+              config.useIntermediateImagesAsPlaceholder() &&
+                  cachedImage?.get()?.qualityInfo?.isOfFullQuality != true
+          // Immediately display the actual image.
+          setActualImage(drawable, imageRequest, cachedImage, true, null, isIntermediateImage)
+          drawable.setFetchSubmitted(true)
+          if (!isIntermediateImage) {
+            return true
+          } else {
+            // We are displaying an intermediate image and can skip setting up the placeholder
+            needsPlaceholderDrawable = false
+          }
+        }
+      } finally {
+        CloseableReference.closeSafely(cachedImage)
+      }
+
+      if (needsPlaceholderDrawable) {
+        // The image is not in cache -> Set up layers visible until the image is available
+        drawable.setProgressDrawable(
+            hierarcher.buildProgressDrawable(imageRequest.resources, imageRequest.imageOptions),
+        )
+        // Immediately show the progress image and set progress to 0
+        drawable.setProgress(0f)
+        drawable.showProgressImmediately()
+        setUpPlaceholder(drawable, imageRequest, imageId)
+      }
+
+      // Fetch the image
+      val fetchRunnable = Runnable {
+        FrescoSystrace.traceSection(
+            {
+              "FrescoController2Impl#fetchRunnable|uid=" +
+                  VitoUtils.getStringId(imageId) +
+                  "|vId=" +
+                  imageRequest.vitoRequestId
+            },
+        ) {
+          if (imageId != drawable.imageId) {
+            return@Runnable // We're trying to load a different image -> ignore
+          }
+          val dataSource =
+              imagePipeline.fetchDecodedImage(
+                  imageRequest,
+                  callerContext,
+                  drawable.imageOriginListener,
+                  imageId,
+                  viewportDimensions?.asDimensions(),
+              )
+          FrescoSystrace.traceSection(
+              "FrescoController2Impl#subscribe|vId=",
+              imageRequest.vitoRequestId,
+          ) {
+            drawable.setDataSource(imageId, dataSource)
+            dataSource.subscribe(drawable, uiThreadExecutor)
           }
         }
       }
-      return true // already set
-    }
-    if (drawable.isFetchSubmitted) {
-      drawable.imagePerfListener.onDrawableReconfigured(drawable)
-      if (config.fixReleaseOfReplacedLoadingRequest()) {
-        drawable.notifyPendingReleaseOfLoadingRequest()
+      if (config.submitFetchOnBgThread()) {
+        lightweightBackgroundThreadExecutor.execute(fetchRunnable)
+      } else {
+        fetchRunnable.run()
       }
+      drawable.setFetchSubmitted(true)
+      debugOverlayFactory.update(drawable, null)
+      return false
     }
-    // We didn't -> Reset everything
-    drawable.close()
-    if (forceReload) {
-      drawable.forceReloadIfImageAlreadySet = true
-    }
-    if (retriggerListeners) {
-      drawable.retriggerListenersIfImageAlreadySet = retriggerListeners
-    }
-    // Basic setup
-    drawable.drawableDataSubscriber = this
-    drawable.imageRequest = imageRequest
-    drawable.callerContext = callerContext
-    drawable.imageListener = listener
-    drawable.setVitoImageRequestListener(globalImageListener)
-    drawable.setLocalVitoImageRequestListener(vitoImageRequestListener)
-
-    // Setup local perf data listener
-    if (perfDataListener != null) {
-      val localPerfStateListener: ImagePerfNotifier = ImagePerfDataNotifier(perfDataListener)
-      drawable.internalListener.setLocalImagePerfStateListener(localPerfStateListener)
-    } else {
-      drawable.internalListener.setLocalImagePerfStateListener(null)
-    }
-    drawable.setOnFadeListener(onFadeListener)
-
-    // Set layers that are always visible
-    drawable.setOverlayDrawable(
-        hierarcher.buildOverlayDrawable(imageRequest.resources, imageRequest.imageOptions),
-    )
-
-    // We're fetching a new image, so we're updating the ID
-    val imageId = generateIdentifier()
-    drawable.imageId = imageId
-    val extras = obtainExtras(null, null, drawable, imageRequest)
-
-    // Notify listeners that we're about to fetch an image
-    drawable.internalListener.onSubmit(imageId, imageRequest, callerContext, extras)
-    drawable.imagePerfListener.onImageFetch(drawable)
-
-    // Direct bitmap available
-    if (imageRequest.imageSource is BitmapImageSource) {
-      val bitmap = (imageRequest.imageSource as BitmapImageSource).bitmap
-      val closeableBitmap: CloseableBitmap =
-          CloseableStaticBitmap.of(bitmap, { _: Bitmap? -> }, ImmutableQualityInfo.FULL_QUALITY, 0)
-      val bitmapRef = CloseableReference.of<CloseableImage>(closeableBitmap)
-      return try {
-        drawable.imageOrigin = ImageOrigin.MEMORY_BITMAP
-        // Immediately display the actual image.
-        setActualImage(drawable, imageRequest, bitmapRef, true, null)
-        drawable.setFetchSubmitted(true)
-        true
-      } finally {
-        CloseableReference.closeSafely(bitmapRef)
-      }
-    } else if (imageRequest.imageSource is ColorImageSource) {
-      setActualDrawable(
-          drawable,
-          imageRequest,
-          extras,
-          ColorDrawable((imageRequest.imageSource as ColorImageSource).color),
-      )
-      return true
-    } else if (imageRequest.imageSource is DrawableImageSource) {
-      setActualDrawable(
-          drawable,
-          imageRequest,
-          extras,
-          (imageRequest.imageSource as DrawableImageSource).drawable,
-      )
-      return true
-    } else if (imageRequest.imageSource is DrawableResImageSource) {
-      setActualDrawable(
-          drawable,
-          imageRequest,
-          extras,
-          (imageRequest.imageSource as DrawableResImageSource).createDrawable(
-              imageRequest.resources,
-          ),
-      )
-      return true
-    }
-
-    // Check if the image is in cache
-    val cachedImage = imagePipeline.getCachedImage(imageRequest)
-    var needsPlaceholderDrawable = true
-    try {
-      if (CloseableReference.isValid(cachedImage)) {
-        drawable.imageOrigin = ImageOrigin.MEMORY_BITMAP_SHORTCUT
-        val isIntermediateImage =
-            config.useIntermediateImagesAsPlaceholder() &&
-                cachedImage?.get()?.qualityInfo?.isOfFullQuality != true
-        // Immediately display the actual image.
-        setActualImage(drawable, imageRequest, cachedImage, true, null, isIntermediateImage)
-        drawable.setFetchSubmitted(true)
-        if (!isIntermediateImage) {
-          return true
-        } else {
-          // We are displaying an intermediate image and can skip setting up the placeholder
-          needsPlaceholderDrawable = false
-        }
-      }
-    } finally {
-      CloseableReference.closeSafely(cachedImage)
-    }
-
-    if (needsPlaceholderDrawable) {
-      // The image is not in cache -> Set up layers visible until the image is available
-      drawable.setProgressDrawable(
-          hierarcher.buildProgressDrawable(imageRequest.resources, imageRequest.imageOptions),
-      )
-      // Immediately show the progress image and set progress to 0
-      drawable.setProgress(0f)
-      drawable.showProgressImmediately()
-      setUpPlaceholder(drawable, imageRequest, imageId)
-    }
-
-    // Fetch the image
-    val fetchRunnable = Runnable {
-      if (imageId != drawable.imageId) {
-        return@Runnable // We're trying to load a different image -> ignore
-      }
-      val dataSource =
-          imagePipeline.fetchDecodedImage(
-              imageRequest,
-              callerContext,
-              drawable.imageOriginListener,
-              imageId,
-              viewportDimensions?.asDimensions(),
-          )
-      drawable.setDataSource(imageId, dataSource)
-      dataSource.subscribe(drawable, uiThreadExecutor)
-    }
-    if (config.submitFetchOnBgThread()) {
-      lightweightBackgroundThreadExecutor.execute(fetchRunnable)
-    } else {
-      fetchRunnable.run()
-    }
-    drawable.setFetchSubmitted(true)
-    debugOverlayFactory.update(drawable, null)
-    return false
   }
 
   private fun emptyRequestFastPath(
@@ -392,85 +428,94 @@ open class FrescoController2Impl(
       dataSource: DataSource<CloseableReference<CloseableImage>>?,
       isIntermediateImage: Boolean = false,
   ) {
-    val actualImageWrapperDrawable = drawable.actualImageWrapper
-    hierarcher.setupActualImageWrapper(
-        actualImageWrapperDrawable,
-        imageRequest.imageOptions,
-        drawable.callerContext,
-    )
-    val actualDrawable = image?.let { closeableImageRef ->
-      if (config.enablePrepareToDrawOnFetch()) {
-        val img = closeableImageRef.get()
-        if (img is CloseableBitmap) {
-          val bitmap = img.underlyingBitmap
-          if (bitmap != null) {
-            bitmap.prepareToDraw()
-          } else {
-            FLog.w(TAG, "underlyingBitmap is null during prepareToDraw, image may be closed")
+    FrescoSystrace.traceSection(
+        {
+          "FrescoController2Impl#setActualImage|uid=" +
+              VitoUtils.getStringId(drawable.imageId) +
+              "|vId=" +
+              imageRequest.vitoRequestId
+        },
+    ) {
+      val actualImageWrapperDrawable = drawable.actualImageWrapper
+      hierarcher.setupActualImageWrapper(
+          actualImageWrapperDrawable,
+          imageRequest.imageOptions,
+          drawable.callerContext,
+      )
+      val actualDrawable = image?.let { closeableImageRef ->
+        if (config.enablePrepareToDrawOnFetch()) {
+          val img = closeableImageRef.get()
+          if (img is CloseableBitmap) {
+            val bitmap = img.underlyingBitmap
+            if (bitmap != null) {
+              bitmap.prepareToDraw()
+            } else {
+              FLog.w(TAG, "underlyingBitmap is null during prepareToDraw, image may be closed")
+            }
           }
         }
+        hierarcher.buildActualImageDrawable(
+            imageRequest.resources,
+            imageRequest.imageOptions,
+            closeableImageRef,
+        )
       }
-      hierarcher.buildActualImageDrawable(
-          imageRequest.resources,
-          imageRequest.imageOptions,
-          closeableImageRef,
-      )
-    }
 
-    actualImageWrapperDrawable.setCurrent(actualDrawable ?: NopDrawable)
-    drawable.setImage(actualImageWrapperDrawable, image)
-    if (displayImmediately || imageRequest.imageOptions.fadeDurationMs <= 0) {
-      drawable.showImageImmediately()
-    } else {
-      drawable.fadeInImage(imageRequest.imageOptions.fadeDurationMs)
-    }
-    if (
-        imageRequest.imageOptions.keepProgressIndicatorDuringIntermediateImages &&
-            (isIntermediateImage || dataSource?.isFinished == false)
-    ) {
-      drawable.showProgressImmediately()
-    }
-    if (imageRequest.imageOptions.shouldAutoPlay() && actualDrawable is Animatable) {
-      actualDrawable.start()
-    }
-    val extras = obtainExtras(dataSource, image, drawable, imageRequest)
-
-    val imageInfo = image?.get()?.imageInfo
-    image?.let { drawable.internalListener.onImageSet(it, drawable.viewportDimensions) }
-    if (!isIntermediateImage && notifyFinalResult(dataSource)) {
-      val rawOrigin =
-          if (drawable.imageOrigin == ImageOrigin.UNKNOWN) {
-            extras.datasourceExtras?.get(HasExtraData.KEY_ORIGIN) as? String
-          } else {
-            null
-          }
-      val finalOrigin =
-          if (rawOrigin != null && config.useResultOriginForFinalImage()) {
-            imageOriginFromString(rawOrigin)
-          } else {
-            drawable.imageOrigin
-          }
-      drawable.internalListener.onFinalImageSet(
-          drawable.imageId,
-          imageRequest,
-          finalOrigin,
-          imageInfo,
-          extras,
-          actualDrawable,
-      )
-      if (drawable.retriggerListenersIfImageAlreadySet) {
-        drawable.tempFinalImageExtras = extras
+      actualImageWrapperDrawable.setCurrent(actualDrawable ?: NopDrawable)
+      drawable.setImage(actualImageWrapperDrawable, image)
+      if (displayImmediately || imageRequest.imageOptions.fadeDurationMs <= 0) {
+        drawable.showImageImmediately()
+      } else {
+        drawable.fadeInImage(imageRequest.imageOptions.fadeDurationMs)
       }
-    } else {
-      drawable.internalListener.onIntermediateImageSet(drawable.imageId, imageRequest, imageInfo)
+      if (
+          imageRequest.imageOptions.keepProgressIndicatorDuringIntermediateImages &&
+              (isIntermediateImage || dataSource?.isFinished == false)
+      ) {
+        drawable.showProgressImmediately()
+      }
+      if (imageRequest.imageOptions.shouldAutoPlay() && actualDrawable is Animatable) {
+        actualDrawable.start()
+      }
+      val extras = obtainExtras(dataSource, image, drawable, imageRequest)
+
+      val imageInfo = image?.get()?.imageInfo
+      image?.let { drawable.internalListener.onImageSet(it, drawable.viewportDimensions) }
+      if (!isIntermediateImage && notifyFinalResult(dataSource)) {
+        val rawOrigin =
+            if (drawable.imageOrigin == ImageOrigin.UNKNOWN) {
+              extras.datasourceExtras?.get(HasExtraData.KEY_ORIGIN) as? String
+            } else {
+              null
+            }
+        val finalOrigin =
+            if (rawOrigin != null && config.useResultOriginForFinalImage()) {
+              imageOriginFromString(rawOrigin)
+            } else {
+              drawable.imageOrigin
+            }
+        drawable.internalListener.onFinalImageSet(
+            drawable.imageId,
+            imageRequest,
+            finalOrigin,
+            imageInfo,
+            extras,
+            actualDrawable,
+        )
+        if (drawable.retriggerListenersIfImageAlreadySet) {
+          drawable.tempFinalImageExtras = extras
+        }
+      } else {
+        drawable.internalListener.onIntermediateImageSet(drawable.imageId, imageRequest, imageInfo)
+      }
+      drawable.imagePerfListener.onImageSuccess(drawable, displayImmediately)
+      var progress = 1f
+      if (dataSource != null && !dataSource.isFinished) {
+        progress = dataSource.progress
+      }
+      drawable.setProgress(progress)
+      debugOverlayFactory.update(drawable, extras)
     }
-    drawable.imagePerfListener.onImageSuccess(drawable, displayImmediately)
-    var progress = 1f
-    if (dataSource != null && !dataSource.isFinished) {
-      progress = dataSource.progress
-    }
-    drawable.setProgress(progress)
-    debugOverlayFactory.update(drawable, extras)
   }
 
   override fun onNewResult(
@@ -478,18 +523,23 @@ open class FrescoController2Impl(
       imageRequest: VitoImageRequest,
       dataSource: DataSource<CloseableReference<CloseableImage>>,
   ) {
-    if (!dataSource.hasResult()) {
-      return
-    }
-    val image = dataSource.result
-    try {
-      if (!CloseableReference.isValid(image)) {
-        onFailure(drawable, imageRequest, dataSource)
-      } else {
-        setActualImage(drawable, imageRequest, image, false, dataSource)
+    FrescoSystrace.traceSection(
+        "FrescoController2Impl#onNewResult|vId=",
+        imageRequest.vitoRequestId,
+    ) {
+      if (!dataSource.hasResult()) {
+        return
       }
-    } finally {
-      CloseableReference.closeSafely(image)
+      val image = dataSource.result
+      try {
+        if (!CloseableReference.isValid(image)) {
+          onFailure(drawable, imageRequest, dataSource)
+        } else {
+          setActualImage(drawable, imageRequest, image, false, dataSource)
+        }
+      } finally {
+        CloseableReference.closeSafely(image)
+      }
     }
   }
 
@@ -498,41 +548,46 @@ open class FrescoController2Impl(
       imageRequest: VitoImageRequest,
       dataSource: DataSource<CloseableReference<CloseableImage>>,
   ) {
-    val errorDrawable =
-        hierarcher.buildErrorDrawable(imageRequest.resources, imageRequest.imageOptions)
-    drawable.setProgress(1f)
-    drawable.setImageDrawable(errorDrawable)
-    drawable.markErrorShown()
-    if (!drawable.isDefaultLayerIsOn) {
-      if (imageRequest.imageOptions.fadeDurationMs <= 0) {
-        drawable.showImageImmediately()
+    FrescoSystrace.traceSection(
+        "FrescoController2Impl#onFailure|vId=",
+        imageRequest.vitoRequestId,
+    ) {
+      val errorDrawable =
+          hierarcher.buildErrorDrawable(imageRequest.resources, imageRequest.imageOptions)
+      drawable.setProgress(1f)
+      drawable.setImageDrawable(errorDrawable)
+      drawable.markErrorShown()
+      if (!drawable.isDefaultLayerIsOn) {
+        if (imageRequest.imageOptions.fadeDurationMs <= 0) {
+          drawable.showImageImmediately()
+        } else {
+          drawable.fadeInImage(imageRequest.imageOptions.fadeDurationMs)
+        }
       } else {
-        drawable.fadeInImage(imageRequest.imageOptions.fadeDurationMs)
+        drawable.setPlaceholderDrawable(null)
+        drawable.setProgressDrawable(null)
       }
-    } else {
-      drawable.setPlaceholderDrawable(null)
-      drawable.setProgressDrawable(null)
-    }
-    val extras = obtainExtras(dataSource, dataSource.result, drawable, imageRequest)
-    if (notifyFinalResult(dataSource)) {
-      drawable.internalListener.onFailure(
-          drawable.imageId,
-          imageRequest,
-          errorDrawable,
-          dataSource.failureCause,
-          extras,
-      )
-    } else {
-      drawable.internalListener.onIntermediateImageFailed(
-          drawable.imageId,
-          imageRequest,
-          dataSource.failureCause,
-      )
-    }
-    drawable.imagePerfListener.onImageError(drawable)
-    debugOverlayFactory.update(drawable, extras)
-    if (notifyFinalResult(dataSource)) {
-      drawable.retryWithKeptRequestAfterFailure()
+      val extras = obtainExtras(dataSource, dataSource.result, drawable, imageRequest)
+      if (notifyFinalResult(dataSource)) {
+        drawable.internalListener.onFailure(
+            drawable.imageId,
+            imageRequest,
+            errorDrawable,
+            dataSource.failureCause,
+            extras,
+        )
+      } else {
+        drawable.internalListener.onIntermediateImageFailed(
+            drawable.imageId,
+            imageRequest,
+            dataSource.failureCause,
+        )
+      }
+      drawable.imagePerfListener.onImageError(drawable)
+      debugOverlayFactory.update(drawable, extras)
+      if (notifyFinalResult(dataSource)) {
+        drawable.retryWithKeptRequestAfterFailure()
+      }
     }
   }
 
