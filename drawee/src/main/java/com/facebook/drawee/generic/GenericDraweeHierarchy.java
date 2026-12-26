@@ -97,6 +97,7 @@ public class GenericDraweeHierarchy implements SettableDraweeHierarchy {
   private final Drawable mEmptyActualImageDrawable = new ColorDrawable(Color.TRANSPARENT);
 
   private final Resources mResources;
+  private final @Nullable Resources.Theme mTheme;
   private @Nullable RoundingParams mRoundingParams;
 
   private final RootDrawable mTopLevelDrawable;
@@ -108,6 +109,7 @@ public class GenericDraweeHierarchy implements SettableDraweeHierarchy {
       FrescoSystrace.beginSection("GenericDraweeHierarchy()");
     }
     mResources = builder.getResources();
+    mTheme = builder.getTheme();
     mRoundingParams = builder.getRoundingParams();
 
     mActualImageWrapper = new ForwardingDrawable(mEmptyActualImageDrawable);
@@ -463,7 +465,7 @@ public class GenericDraweeHierarchy implements SettableDraweeHierarchy {
    * @param resourceId an identifier of an Android drawable or color resource.
    */
   public void setPlaceholderImage(int resourceId) {
-    setPlaceholderImage(mResources.getDrawable(resourceId));
+    setPlaceholderImage(mResources.getDrawable(resourceId, mTheme));
   }
 
   /**
@@ -473,7 +475,7 @@ public class GenericDraweeHierarchy implements SettableDraweeHierarchy {
    * @param ScalingUtils.ScaleType a new scale type.
    */
   public void setPlaceholderImage(int resourceId, ScalingUtils.ScaleType scaleType) {
-    setPlaceholderImage(mResources.getDrawable(resourceId), scaleType);
+    setPlaceholderImage(mResources.getDrawable(resourceId, mTheme), scaleType);
   }
 
   /** Sets a new failure drawable with old scale type. */
@@ -493,7 +495,7 @@ public class GenericDraweeHierarchy implements SettableDraweeHierarchy {
    * @param resourceId an identifier of an Android drawable or color resource.
    */
   public void setFailureImage(int resourceId) {
-    setFailureImage(mResources.getDrawable(resourceId));
+    setFailureImage(mResources.getDrawable(resourceId, mTheme));
   }
 
   /**
@@ -503,7 +505,7 @@ public class GenericDraweeHierarchy implements SettableDraweeHierarchy {
    * @param ScalingUtils.ScaleType a new scale type.
    */
   public void setFailureImage(int resourceId, ScalingUtils.ScaleType scaleType) {
-    setFailureImage(mResources.getDrawable(resourceId), scaleType);
+    setFailureImage(mResources.getDrawable(resourceId, mTheme), scaleType);
   }
 
   /** Sets a new retry drawable with old scale type. */
@@ -523,7 +525,7 @@ public class GenericDraweeHierarchy implements SettableDraweeHierarchy {
    * @param resourceId an identifier of an Android drawable or color resource.
    */
   public void setRetryImage(int resourceId) {
-    setRetryImage(mResources.getDrawable(resourceId));
+    setRetryImage(mResources.getDrawable(resourceId, mTheme));
   }
 
   /**
@@ -533,7 +535,7 @@ public class GenericDraweeHierarchy implements SettableDraweeHierarchy {
    * @param ScalingUtils.ScaleType a new scale type.
    */
   public void setRetryImage(int resourceId, ScalingUtils.ScaleType scaleType) {
-    setRetryImage(mResources.getDrawable(resourceId), scaleType);
+    setRetryImage(mResources.getDrawable(resourceId, mTheme), scaleType);
   }
 
   /** Sets a new progress bar drawable with old scale type. */
@@ -553,7 +555,7 @@ public class GenericDraweeHierarchy implements SettableDraweeHierarchy {
    * @param resourceId an identifier of an Android drawable or color resource.
    */
   public void setProgressBarImage(int resourceId) {
-    setProgressBarImage(mResources.getDrawable(resourceId));
+    setProgressBarImage(mResources.getDrawable(resourceId, mTheme));
   }
 
   /**
@@ -563,7 +565,7 @@ public class GenericDraweeHierarchy implements SettableDraweeHierarchy {
    * @param ScalingUtils.ScaleType a new scale type.
    */
   public void setProgressBarImage(int resourceId, ScalingUtils.ScaleType scaleType) {
-    setProgressBarImage(mResources.getDrawable(resourceId), scaleType);
+    setProgressBarImage(mResources.getDrawable(resourceId, mTheme), scaleType);
   }
 
   /** Sets the background image if allowed. */

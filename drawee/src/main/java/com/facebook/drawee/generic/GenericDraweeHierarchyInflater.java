@@ -10,7 +10,6 @@ package com.facebook.drawee.generic;
 import static com.facebook.drawee.drawable.ScalingUtils.ScaleType;
 
 import android.content.Context;
-import android.content.res.Resources;
 import android.content.res.TypedArray;
 import android.graphics.drawable.Drawable;
 import android.util.AttributeSet;
@@ -79,8 +78,8 @@ public class GenericDraweeHierarchyInflater {
     if (FrescoSystrace.isTracing()) {
       FrescoSystrace.beginSection("GenericDraweeHierarchyBuilder#inflateBuilder");
     }
-    Resources resources = context.getResources();
-    GenericDraweeHierarchyBuilder builder = new GenericDraweeHierarchyBuilder(resources);
+    GenericDraweeHierarchyBuilder builder =
+        new GenericDraweeHierarchyBuilder(context.getResources(), context.getTheme());
     builder = updateBuilder(builder, context, attrs);
     if (FrescoSystrace.isTracing()) {
       FrescoSystrace.endSection();

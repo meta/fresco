@@ -10,9 +10,14 @@ package com.facebook.drawee.generic;
 import static com.facebook.drawee.drawable.ScalingUtils.ScaleType;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
+import android.content.Context;
+import android.content.res.Resources;
 import android.graphics.PointF;
 import android.graphics.drawable.BitmapDrawable;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.StateListDrawable;
 import com.facebook.drawee.drawable.AndroidGraphicsTestUtils;
@@ -20,6 +25,7 @@ import java.util.Arrays;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
 
 @RunWith(RobolectricTestRunner.class)
 public class GenericDraweeHierarchyBuilderTest {
@@ -55,6 +61,47 @@ public class GenericDraweeHierarchyBuilderTest {
     assertThat(builder.getBackground()).isNull();
     assertThat(builder.getOverlays()).isNull();
     assertThat(builder.getRoundingParams()).isNull();
+  }
+
+  @Test
+  public void testInflatedBuilderResolvesProgressImageWithViewTheme() {
+    Context context = mock(Context.class);
+    Resources resources = mock(Resources.class);
+    Resources.Theme theme = RuntimeEnvironment.getApplication().getTheme();
+    when(context.getResources()).thenReturn(resources);
+    when(context.getTheme()).thenReturn(theme);
+    when(resources.getDrawable(1, theme)).thenReturn(mProgressBarDrawable1);
+
+    GenericDraweeHierarchyBuilder builder =
+        GenericDraweeHierarchyInflater.inflateBuilder(context, null);
+    builder.setProgressBarImage(1);
+
+    assertThat(builder.getProgressBarImage()).isSameAs(mProgressBarDrawable1);
+  }
+
+  @Test
+  public void testHierarchyUsesBuilderThemeAfterReset() {
+    Resources resources = mock(Resources.class);
+    Resources.Theme theme = RuntimeEnvironment.getApplication().getTheme();
+    when(resources.getDrawable(1, theme)).thenReturn(new ColorDrawable());
+    GenericDraweeHierarchyBuilder builder = new GenericDraweeHierarchyBuilder(resources, theme);
+    builder.reset();
+
+    GenericDraweeHierarchy hierarchy = builder.build();
+    hierarchy.setProgressBarImage(1, ScaleType.FIT_CENTER);
+
+    verify(resources).getDrawable(1, theme);
+  }
+
+  @Test
+  public void testResourcesOnlyBuilderUsesNoTheme() {
+    Resources resources = mock(Resources.class);
+    when(resources.getDrawable(1, null)).thenReturn(mPlaceholderDrawable1);
+    GenericDraweeHierarchyBuilder builder = GenericDraweeHierarchyBuilder.newInstance(resources);
+
+    builder.setPlaceholderImage(1, ScaleType.FIT_CENTER);
+
+    assertThat(builder.getPlaceholderImage()).isSameAs(mPlaceholderDrawable1);
   }
 
   @Test
