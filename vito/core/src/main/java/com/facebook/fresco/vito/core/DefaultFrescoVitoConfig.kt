@@ -70,6 +70,8 @@ constructor(override val prefetchConfig: PrefetchConfig = DefaultPrefetchConfig(
 
   override fun experimentalDynamicSizeDiskCacheCheckTimeoutMs(): Long = 0
 
+  override fun experimentalDynamicSizeSyncPreferredDiskCacheCheck(): Boolean = false
+
   override fun experimentalDynamicSizeUseSfOnDiskCacheTimeout(): Boolean = false
 
   override fun isAppStarting(): Boolean = false

@@ -40,6 +40,7 @@ import com.facebook.fresco.vito.source.UriImageSource
 import com.facebook.imagepipeline.core.ImagePipeline
 import com.facebook.imagepipeline.image.CloseableImage
 import com.facebook.imagepipeline.listener.RequestListener
+import com.facebook.imagepipeline.request.ImageRequest
 import com.facebook.imagepipeline.systrace.FrescoSystrace.traceSection
 import java.util.concurrent.TimeUnit
 
@@ -284,11 +285,7 @@ class VitoImagePipelineImpl(
         return SmartFetchStrategy.DEFAULT
       }
 
-      val isInDiskCache = isInDiskCacheSync(
-          requestBeforeLayout,
-          config.experimentalDynamicSizeDiskCacheCheckTimeoutMs(),
-          TimeUnit.MILLISECONDS,
-      )
+      val isInDiskCache = isInDiskCacheForFetchStrategy(requestBeforeLayout)
 
       if (isInDiskCache == null) {
         // Disk cache request timed out
@@ -307,6 +304,38 @@ class VitoImagePipelineImpl(
 
     return SmartFetchStrategy.DEFAULT
   }
+
+  private fun isInDiskCacheForFetchStrategy(request: VitoImageRequest): Boolean? {
+    val timeoutMs = config.experimentalDynamicSizeDiskCacheCheckTimeoutMs()
+    val finalRequest = request.finalImageRequest
+    if (
+        timeoutMs > 0 &&
+            finalRequest != null &&
+            namesItsDiskCache(finalRequest) &&
+            isSyncPreferredDiskCacheCheckEnabled()
+    ) {
+      return try {
+        imagePipeline.isInDiskCacheSync(finalRequest)
+      } catch (t: Throwable) {
+        null
+      }
+    }
+    return isInDiskCacheSync(request, timeoutMs, TimeUnit.MILLISECONDS)
+  }
+
+  private fun namesItsDiskCache(request: ImageRequest): Boolean =
+      try {
+        request.cacheChoice != ImageRequest.CacheChoice.DYNAMIC || request.diskCacheId != null
+      } catch (t: Throwable) {
+        false
+      }
+
+  private fun isSyncPreferredDiskCacheCheckEnabled(): Boolean =
+      try {
+        config.experimentalDynamicSizeSyncPreferredDiskCacheCheck()
+      } catch (t: Throwable) {
+        false
+      }
 
   private fun isProductEnabled(callerContext: Any?, contextChain: ContextChain?): Boolean? {
     if (!config.experimentalDynamicSizeCheckIfProductIsEnabled()) {

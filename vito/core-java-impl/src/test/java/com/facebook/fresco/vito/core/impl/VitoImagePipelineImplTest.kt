@@ -11,6 +11,8 @@ import android.graphics.Rect
 import android.net.Uri
 import com.facebook.common.callercontext.ContextChain
 import com.facebook.common.references.CloseableReference
+import com.facebook.datasource.DataSource
+import com.facebook.datasource.SimpleDataSource
 import com.facebook.fresco.middleware.HasExtraData
 import com.facebook.fresco.urimod.ClassicFetchStrategy
 import com.facebook.fresco.urimod.Dimensions
@@ -38,6 +40,7 @@ import org.mockito.kotlin.any
 import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.eq
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.robolectric.RobolectricTestRunner
@@ -364,6 +367,180 @@ class VitoImagePipelineImplTest {
     assertThat(request.getExtra<FetchStrategy>(HasExtraData.KEY_SF_FETCH_STRATEGY))
         .isEqualTo(ClassicFetchStrategy.APP_DISABLED)
     assertThat(request.imageSource).isSameAs(imageSource)
+  }
+
+  // --- Disk cache check ---
+
+  @Test
+  fun dispatch_syncCheckOff_hit_callsIsInDiskCacheOnly() {
+    enableDiskCacheCheck(syncPreferredCacheCheck = false)
+    whenever(imagePipeline.isInDiskCache(imageRequest)).thenReturn(finishedDataSource(true))
+
+    assertThat(determineFetchStrategyOffMainThread()).isEqualTo(ClassicFetchStrategy.DISK_CACHE_HIT)
+    verify(imagePipeline).isInDiskCache(imageRequest)
+    verify(imagePipeline, never()).isInDiskCacheSync(any<ImageRequest>())
+  }
+
+  @Test
+  fun dispatch_syncCheckOff_miss_callsIsInDiskCacheOnly() {
+    enableDiskCacheCheck(syncPreferredCacheCheck = false)
+    whenever(imagePipeline.isInDiskCache(imageRequest)).thenReturn(finishedDataSource(false))
+
+    assertThat(determineFetchStrategyOffMainThread()).isEqualTo(SmartFetchStrategy.DEFAULT)
+    verify(imagePipeline).isInDiskCache(imageRequest)
+    verify(imagePipeline, never()).isInDiskCacheSync(any<ImageRequest>())
+  }
+
+  @Test
+  fun dispatch_syncCheckOn_hit_callsIsInDiskCacheSyncOnly() {
+    enableDiskCacheCheck(syncPreferredCacheCheck = true)
+    whenever(imagePipeline.isInDiskCacheSync(imageRequest)).thenReturn(true)
+
+    assertThat(determineFetchStrategyOffMainThread()).isEqualTo(ClassicFetchStrategy.DISK_CACHE_HIT)
+    verify(imagePipeline).isInDiskCacheSync(imageRequest)
+    verify(imagePipeline, never()).isInDiskCache(any<ImageRequest>())
+  }
+
+  @Test
+  fun dispatch_syncCheckOn_miss_callsIsInDiskCacheSyncOnly() {
+    enableDiskCacheCheck(syncPreferredCacheCheck = true)
+    whenever(imagePipeline.isInDiskCacheSync(imageRequest)).thenReturn(false)
+
+    assertThat(determineFetchStrategyOffMainThread()).isEqualTo(SmartFetchStrategy.DEFAULT)
+    verify(imagePipeline).isInDiskCacheSync(imageRequest)
+    verify(imagePipeline, never()).isInDiskCache(any<ImageRequest>())
+  }
+
+  @Test
+  fun determineFetchStrategy_syncCheckOn_failure_returnsTheTimeoutStrategy() {
+    enableDiskCacheCheck(syncPreferredCacheCheck = true)
+    whenever(imagePipeline.isInDiskCacheSync(imageRequest))
+        .thenThrow(IllegalStateException("no disk cache"))
+
+    assertThat(determineFetchStrategyOffMainThread())
+        .isEqualTo(ClassicFetchStrategy.DISK_CACHE_TIMEOUT)
+  }
+
+  @Test
+  fun determineFetchStrategy_syncCheckOff_failure_returnsTheTimeoutStrategy() {
+    enableDiskCacheCheck(syncPreferredCacheCheck = false)
+    whenever(imagePipeline.isInDiskCache(imageRequest))
+        .thenThrow(IllegalStateException("no disk cache"))
+
+    assertThat(determineFetchStrategyOffMainThread())
+        .isEqualTo(ClassicFetchStrategy.DISK_CACHE_TIMEOUT)
+  }
+
+  @Test
+  fun dispatch_syncCheckOn_dynamicCacheWithoutId_callsIsInDiskCacheOnly() {
+    enableDiskCacheCheck(syncPreferredCacheCheck = true)
+    whenever(imageRequest.cacheChoice).thenReturn(ImageRequest.CacheChoice.DYNAMIC)
+    whenever(imageRequest.diskCacheId).thenReturn(null)
+    whenever(imagePipeline.isInDiskCache(imageRequest)).thenReturn(finishedDataSource(true))
+
+    assertThat(determineFetchStrategyOffMainThread()).isEqualTo(ClassicFetchStrategy.DISK_CACHE_HIT)
+    verify(imagePipeline, never()).isInDiskCacheSync(any<ImageRequest>())
+    verify(config, never()).experimentalDynamicSizeSyncPreferredDiskCacheCheck()
+  }
+
+  @Test
+  fun dispatch_syncCheckOn_dynamicCacheWithId_callsIsInDiskCacheSyncOnly() {
+    enableDiskCacheCheck(syncPreferredCacheCheck = true)
+    whenever(imageRequest.cacheChoice).thenReturn(ImageRequest.CacheChoice.DYNAMIC)
+    whenever(imageRequest.diskCacheId).thenReturn("feed")
+    whenever(imagePipeline.isInDiskCacheSync(imageRequest)).thenReturn(true)
+
+    assertThat(determineFetchStrategyOffMainThread()).isEqualTo(ClassicFetchStrategy.DISK_CACHE_HIT)
+    verify(imagePipeline, never()).isInDiskCache(any<ImageRequest>())
+  }
+
+  @Test
+  fun determineFetchStrategy_syncCheckFlagThrows_keepsTheTimedLookup() {
+    enableDiskCacheCheck(syncPreferredCacheCheck = false)
+    whenever(config.experimentalDynamicSizeSyncPreferredDiskCacheCheck())
+        .thenThrow(IllegalStateException("config not ready"))
+    whenever(imagePipeline.isInDiskCache(imageRequest)).thenReturn(finishedDataSource(true))
+
+    assertThat(determineFetchStrategyOffMainThread()).isEqualTo(ClassicFetchStrategy.DISK_CACHE_HIT)
+    verify(imagePipeline).isInDiskCache(imageRequest)
+    verify(imagePipeline, never()).isInDiskCacheSync(any<ImageRequest>())
+  }
+
+  @Test
+  fun determineFetchStrategy_syncCheckOff_requestGetterThrows_keepsTheTimedLookup() {
+    assertRequestGetterFailureKeepsTheTimedLookup(syncPreferredCacheCheck = false)
+  }
+
+  @Test
+  fun determineFetchStrategy_syncCheckOn_requestGetterThrows_keepsTheTimedLookup() {
+    assertRequestGetterFailureKeepsTheTimedLookup(syncPreferredCacheCheck = true)
+  }
+
+  private fun assertRequestGetterFailureKeepsTheTimedLookup(syncPreferredCacheCheck: Boolean) {
+    enableDiskCacheCheck(syncPreferredCacheCheck)
+    whenever(imageRequest.cacheChoice).thenThrow(IllegalStateException("custom request"))
+    whenever(imagePipeline.isInDiskCache(imageRequest)).thenReturn(finishedDataSource(true))
+
+    assertThat(determineFetchStrategyOffMainThread()).isEqualTo(ClassicFetchStrategy.DISK_CACHE_HIT)
+    verify(imagePipeline).isInDiskCache(imageRequest)
+    verify(imagePipeline, never()).isInDiskCacheSync(any<ImageRequest>())
+    verify(config, never()).experimentalDynamicSizeSyncPreferredDiskCacheCheck()
+  }
+
+  @Test
+  fun determineFetchStrategy_noFinalRequest_doesNotReadTheSyncCheckFlag() {
+    enableDiskCacheCheck(syncPreferredCacheCheck = true)
+    val request = VitoImageRequest(
+        mock<android.content.res.Resources>(),
+        SmartImageSource(testUri, smartFetchOptIn = SmartFetchOptIn.ENABLED_WITH_FALLBACK),
+        ImageOptions.defaults(),
+        finalImageRequest = null,
+        finalImageCacheKey = null,
+    )
+
+    assertThat(determineFetchStrategyOffMainThread(request))
+        .isEqualTo(ClassicFetchStrategy.DISK_CACHE_TIMEOUT)
+    verify(config, never()).experimentalDynamicSizeSyncPreferredDiskCacheCheck()
+    verify(imagePipeline, never()).isInDiskCacheSync(any<ImageRequest>())
+    verify(imagePipeline, never()).isInDiskCache(any<ImageRequest>())
+  }
+
+  @Test
+  fun determineFetchStrategy_noTimeout_doesNotReadTheSyncCheckFlag() {
+    enableDiskCacheCheck(syncPreferredCacheCheck = true)
+    whenever(config.experimentalDynamicSizeDiskCacheCheckTimeoutMs()).thenReturn(0L)
+    whenever(imagePipeline.isInDiskCacheSync(imageRequest)).thenReturn(true)
+
+    assertThat(determineFetchStrategyOffMainThread()).isEqualTo(ClassicFetchStrategy.DISK_CACHE_HIT)
+    verify(config, never()).experimentalDynamicSizeSyncPreferredDiskCacheCheck()
+  }
+
+  private fun enableDiskCacheCheck(syncPreferredCacheCheck: Boolean) {
+    enableSmartFetchDefaults()
+    whenever(config.experimentalDynamicSizeWithCacheFallbackVito2()).thenReturn(true)
+    whenever(config.experimentalDynamicSizeDisableWhenAppIsStarting()).thenReturn(false)
+    whenever(config.experimentalDynamicSizeBloksDisableDiskCacheCheck()).thenReturn(false)
+    whenever(config.experimentalDynamicSizeDiskCacheCheckTimeoutMs()).thenReturn(50L)
+    whenever(config.experimentalDynamicSizeSyncPreferredDiskCacheCheck())
+        .thenReturn(syncPreferredCacheCheck)
+    whenever(imageRequest.cacheChoice).thenReturn(ImageRequest.CacheChoice.DEFAULT)
+  }
+
+  private fun finishedDataSource(result: Boolean): DataSource<Boolean> =
+      SimpleDataSource.create<Boolean>().apply { setResult(result) }
+
+  private fun determineFetchStrategyOffMainThread(
+      request: VitoImageRequest = createRequest(
+          SmartImageSource(testUri, smartFetchOptIn = SmartFetchOptIn.ENABLED_WITH_FALLBACK),
+      ),
+  ): FetchStrategy? {
+    var result: FetchStrategy? = null
+    val thread = Thread {
+      result = vitoImagePipeline.determineFetchStrategy(request, callerContext, contextChain)
+    }
+    thread.start()
+    thread.join()
+    return result
   }
 
   private fun enableSmartFetchDefaults() {

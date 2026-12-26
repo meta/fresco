@@ -77,6 +77,12 @@ interface FrescoVitoConfig {
 
   fun experimentalDynamicSizeDiskCacheCheckTimeoutMs(): Long
 
+  /**
+   * When the disk cache check has a timeout, check instead only the disk cache that the request's
+   * fetch reads, synchronously on the calling thread, rather than every disk cache asynchronously.
+   */
+  fun experimentalDynamicSizeSyncPreferredDiskCacheCheck(): Boolean = false
+
   fun experimentalDynamicSizeUseSfOnDiskCacheTimeout(): Boolean
 
   fun isAppStarting(): Boolean
