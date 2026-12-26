@@ -107,6 +107,17 @@ mSimpleDraweeView.setHierarchy(hierarchy);
 mSimpleDraweeView.setImageURI(uri);
 ```
 
+If a drawable uses a theme attribute such as `?attr/colorAccent`, pass the view's theme when building the hierarchy. The same theme applies when you set a drawable by resource ID on the finished hierarchy.
+
+```java
+Context context = mSimpleDraweeView.getContext();
+GenericDraweeHierarchy themedHierarchy =
+    new GenericDraweeHierarchyBuilder(context.getResources(), context.getTheme())
+        .setProgressBarImage(R.drawable.progress)
+        .build();
+mSimpleDraweeView.setHierarchy(themedHierarchy);
+```
+
 **NOTE:** some of these options can be set on an existing hierarchy without having to build a new one. To do this, simply get the hierarchy from a `SimpleDraweeView` and call any of the setter methods on it, e.g.:
 
 ```java
