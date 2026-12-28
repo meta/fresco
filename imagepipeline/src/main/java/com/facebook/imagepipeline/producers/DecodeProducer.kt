@@ -176,14 +176,14 @@ class DecodeProducer(
     }
 
     override fun onFailureImpl(t: Throwable) {
-      FrescoSystrace.traceSection("DecodeProducer#onFailureImpl|requestId=", producerContext.id) {
+      FrescoSystrace.traceSection("DecodeProducer#onFailure|requestId=", producerContext.id) {
         handleError(t)
       }
     }
 
     override fun onCancellationImpl() {
       FrescoSystrace.traceSection(
-          "DecodeProducer#onCancellationImpl|requestId=",
+          "DecodeProducer#onCancellation|requestId=",
           producerContext.id,
       ) {
         handleCancellation()

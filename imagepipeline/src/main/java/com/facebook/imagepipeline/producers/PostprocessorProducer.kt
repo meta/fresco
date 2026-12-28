@@ -101,20 +101,15 @@ class PostprocessorProducer(
         newResult: CloseableReference<CloseableImage>?,
         @Consumer.Status status: Int,
     ) {
-      FrescoSystrace.traceSection(
-          "PostprocessorConsumer#onNewResult|requestId=",
-          mProducerContext.id,
-      ) {
-        if (!CloseableReference.isValid(newResult)) {
-          // try to propagate if the last result is invalid
-          if (isLast(status)) {
-            maybeNotifyOnNewResult(null, status)
-          }
-          // ignore if invalid
-          return
+      if (!CloseableReference.isValid(newResult)) {
+        // try to propagate if the last result is invalid
+        if (isLast(status)) {
+          maybeNotifyOnNewResult(null, status)
         }
-        updateSourceImageRef(newResult, status)
+        // ignore if invalid
+        return
       }
+      updateSourceImageRef(newResult, status)
     }
 
     override fun onFailureImpl(t: Throwable) {

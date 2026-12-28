@@ -12,7 +12,6 @@ import com.facebook.common.internal.Preconditions;
 import com.facebook.common.references.CloseableReference;
 import com.facebook.imagepipeline.image.CloseableImage;
 import com.facebook.imagepipeline.image.CloseableStaticBitmap;
-import com.facebook.imagepipeline.systrace.FrescoSystrace;
 import com.facebook.infer.annotation.Nullsafe;
 import javax.annotation.Nullable;
 
@@ -57,23 +56,13 @@ public class BitmapPrepareProducer implements Producer<CloseableReference<Closea
   public void produceResults(
       final Consumer<CloseableReference<CloseableImage>> consumer,
       final ProducerContext producerContext) {
-    final boolean tracedProduceResults =
-        FrescoSystrace.beginSectionIfTracing(
-            "BitmapPrepareProducer#produceResults|requestId=", producerContext.getId());
-    try {
-      // only prepare pre-fetched bitmaps if enabled
-      if (producerContext.isPrefetch() && !mPreparePrefetch) {
-        mInputProducer.produceResults(consumer, producerContext);
-      } else {
-        mInputProducer.produceResults(
-            new BitmapPrepareConsumer(
-                consumer, mMinBitmapSizeBytes, mMaxBitmapSizeBytes, producerContext.getId()),
-            producerContext);
-      }
-    } finally {
-      if (tracedProduceResults) {
-        FrescoSystrace.endSection();
-      }
+    // only prepare pre-fetched bitmaps if enabled
+    if (producerContext.isPrefetch() && !mPreparePrefetch) {
+      mInputProducer.produceResults(consumer, producerContext);
+    } else {
+      mInputProducer.produceResults(
+          new BitmapPrepareConsumer(consumer, mMinBitmapSizeBytes, mMaxBitmapSizeBytes),
+          producerContext);
     }
   }
 
@@ -83,15 +72,12 @@ public class BitmapPrepareProducer implements Producer<CloseableReference<Closea
 
     private final int mMinBitmapSizeBytes;
     private final int mMaxBitmapSizeBytes;
-    private final String mRequestId;
 
     BitmapPrepareConsumer(
         Consumer<CloseableReference<CloseableImage>> consumer,
         int minBitmapSizeBytes,
-        int maxBitmapSizeBytes,
-        String requestId) {
+        int maxBitmapSizeBytes) {
       super(consumer);
-      mRequestId = requestId;
       mMinBitmapSizeBytes = minBitmapSizeBytes;
       mMaxBitmapSizeBytes = maxBitmapSizeBytes;
     }
@@ -99,17 +85,8 @@ public class BitmapPrepareProducer implements Producer<CloseableReference<Closea
     @Override
     protected void onNewResultImpl(
         @Nullable CloseableReference<CloseableImage> newResult, @Status int status) {
-      final boolean tracedOnNewResultImpl =
-          FrescoSystrace.beginSectionIfTracing(
-              "BitmapPrepareConsumer#onNewResult|requestId=", mRequestId);
-      try {
-        internalPrepareBitmap(newResult);
-        getConsumer().onNewResult(newResult, status);
-      } finally {
-        if (tracedOnNewResultImpl) {
-          FrescoSystrace.endSection();
-        }
-      }
+      internalPrepareBitmap(newResult);
+      getConsumer().onNewResult(newResult, status);
     }
 
     private void internalPrepareBitmap(@Nullable CloseableReference<CloseableImage> newResult) {

@@ -52,7 +52,6 @@ public class BitmapPrepareProducerTest {
   @Before
   public void setup() {
     MockitoAnnotations.initMocks(this);
-    when(mProducerContext.getId()).thenReturn("id");
 
     mImageReference = CloseableReference.of((CloseableImage) mCloseableStaticBitmap);
     when(mCloseableStaticBitmap.getUnderlyingBitmap()).thenReturn(mBitmap);
