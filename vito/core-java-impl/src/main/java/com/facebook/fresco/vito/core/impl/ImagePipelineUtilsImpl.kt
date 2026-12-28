@@ -15,6 +15,7 @@ import com.facebook.imagepipeline.common.ImageDecodeOptions
 import com.facebook.imagepipeline.common.Priority
 import com.facebook.imagepipeline.request.ImageRequest
 import com.facebook.imagepipeline.request.ImageRequestBuilder
+import com.facebook.imagepipeline.systrace.FrescoSystrace
 
 /**
  * Utility methods to create [ImageRequest]s for [com.facebook.fresco.vito.options.ImageOptions].
@@ -38,11 +39,13 @@ open class ImagePipelineUtilsImpl(
     if (uri == null) {
       return null
     }
-    return createDecodedImageRequestBuilder(
-        createEncodedImageRequestBuilder(uri, imageOptions),
-        imageOptions,
-    )
-        ?.build()
+    FrescoSystrace.traceSection("ImagePipelineUtilsImpl#buildImageRequest") {
+      return createDecodedImageRequestBuilder(
+          createEncodedImageRequestBuilder(uri, imageOptions),
+          imageOptions,
+      )
+          ?.build()
+    }
   }
 
   override fun wrapDecodedImageRequest(

@@ -22,6 +22,7 @@ import com.facebook.drawee.components.DeferredReleaser
 import com.facebook.drawee.drawable.ScaleTypeDrawable
 import com.facebook.drawee.drawable.ScalingUtils
 import com.facebook.fresco.ui.common.ControllerListener2.Extras
+import com.facebook.fresco.ui.common.VitoUtils
 import com.facebook.fresco.vito.core.CombinedImageListener
 import com.facebook.fresco.vito.core.ImagePerfLoggingListener
 import com.facebook.fresco.vito.core.NopDrawable
@@ -30,9 +31,11 @@ import com.facebook.fresco.vito.core.VitoImagePerfListener
 import com.facebook.fresco.vito.core.VitoImageRequest
 import com.facebook.fresco.vito.core.VitoImageRequestListener
 import com.facebook.fresco.vito.listener.ImageListener
+import com.facebook.imagepipeline.datasource.AbstractProducerToDataSourceAdapter
 import com.facebook.imagepipeline.image.CloseableImage
 import com.facebook.imagepipeline.listener.BaseRequestListener
 import com.facebook.imagepipeline.listener.RequestListener
+import com.facebook.imagepipeline.systrace.FrescoSystrace
 import kotlin.jvm.JvmField
 
 class FrescoDrawable2Impl(
@@ -320,28 +323,41 @@ class FrescoDrawable2Impl(
   }
 
   override fun onNewResult(p0: DataSource<CloseableReference<CloseableImage>>) {
-    val imageRequest = this.imageRequest
-    val drawableDataSubscriber = this.drawableDataSubscriber
-    if (p0 !== this.dataSource || imageRequest == null || drawableDataSubscriber == null) {
-      imagePerfListener.onIgnoreResult(this)
-      return // We don't care
-    }
+    FrescoSystrace.traceSection({ traceSectionName("FrescoDrawable2Impl#onNewResult", p0) }) {
+      val imageRequest = this.imageRequest
+      val drawableDataSubscriber = this.drawableDataSubscriber
+      if (p0 !== this.dataSource || imageRequest == null || drawableDataSubscriber == null) {
+        imagePerfListener.onIgnoreResult(this)
+        return // We don't care
+      }
 
-    drawableDataSubscriber.onNewResult(this, imageRequest, p0)
+      drawableDataSubscriber.onNewResult(this, imageRequest, p0)
+    }
   }
 
   override fun onFailure(p0: DataSource<CloseableReference<CloseableImage>>) {
-    val imageRequest = this.imageRequest
-    val drawableDataSubscriber = this.drawableDataSubscriber
-    if (p0 !== this.dataSource || imageRequest == null || drawableDataSubscriber == null) {
-      imagePerfListener.onIgnoreFailure(this)
-      return // wrong image
+    FrescoSystrace.traceSection({ traceSectionName("FrescoDrawable2Impl#onFailure", p0) }) {
+      val imageRequest = this.imageRequest
+      val drawableDataSubscriber = this.drawableDataSubscriber
+      if (p0 !== this.dataSource || imageRequest == null || drawableDataSubscriber == null) {
+        imagePerfListener.onIgnoreFailure(this)
+        return // wrong image
+      }
+      drawableDataSubscriber.onFailure(this, imageRequest, p0)
     }
-    drawableDataSubscriber.onFailure(this, imageRequest, p0)
   }
 
-  override fun onCancellation(p0: DataSource<CloseableReference<CloseableImage>>): Unit =
-      Unit // no-op
+  override fun onCancellation(p0: DataSource<CloseableReference<CloseableImage>>) {
+    FrescoSystrace.traceSection({ traceSectionName("FrescoDrawable2Impl#onCancellation", p0) }) {}
+  }
+
+  private fun traceSectionName(name: String, dataSource: DataSource<*>): String {
+    var sectionName = name + "|uid=" + VitoUtils.getStringId(imageId)
+    (dataSource as? AbstractProducerToDataSourceAdapter<*>)?.let {
+      sectionName += "|requestId=" + it.settableProducerContext.id
+    }
+    return sectionName
+  }
 
   override fun onProgressUpdate(p0: DataSource<CloseableReference<CloseableImage>>) {
     val imageRequest = this.imageRequest

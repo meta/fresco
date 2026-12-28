@@ -10,6 +10,7 @@ package com.facebook.fresco.vito.core.impl
 import android.content.res.Resources
 import android.graphics.Rect
 import android.os.Looper
+import com.facebook.cache.common.CacheKey
 import com.facebook.common.callercontext.ContextChain
 import com.facebook.common.references.CloseableReference
 import com.facebook.datasource.DataSource
@@ -41,6 +42,7 @@ import com.facebook.imagepipeline.core.ImagePipeline
 import com.facebook.imagepipeline.image.CloseableImage
 import com.facebook.imagepipeline.listener.RequestListener
 import com.facebook.imagepipeline.request.ImageRequest
+import com.facebook.imagepipeline.systrace.FrescoSystrace
 import com.facebook.imagepipeline.systrace.FrescoSystrace.traceSection
 import java.util.concurrent.TimeUnit
 
@@ -124,13 +126,18 @@ class VitoImagePipelineImpl(
       }
     }
 
-    val finalImageRequest =
-        ImageSourceToImagePipelineAdapter.maybeExtractFinalImageRequest(
-            finalImageSource,
-            imagePipelineUtils,
-            imageOptions,
-        )
-    val finalImageCacheKey = finalImageRequest?.let { imagePipeline.getCacheKey(it, callerContext) }
+    var finalImageCacheKey: CacheKey? = null
+    val finalImageRequest: ImageRequest? =
+        FrescoSystrace.traceSection(
+            "VitoImagePipelineImpl#createImageRequest",
+        ) {
+          ImageSourceToImagePipelineAdapter.maybeExtractFinalImageRequest(
+                  finalImageSource,
+                  imagePipelineUtils,
+                  imageOptions,
+              )
+              ?.also { finalImageCacheKey = imagePipeline.getCacheKey(it, callerContext) }
+        }
 
     return VitoImageRequest(
         resources,
@@ -163,8 +170,16 @@ class VitoImagePipelineImpl(
       requestListener: RequestListener?,
       uiComponentId: Long,
       viewport: Dimensions?,
-  ): DataSource<CloseableReference<CloseableImage>> =
-      ImageSourceToImagePipelineAdapter.createDataSourceSupplier(
+  ): DataSource<CloseableReference<CloseableImage>> {
+    FrescoSystrace.traceSection(
+        {
+          "VitoImagePipelineImpl#fetchDecodedImage|uid=" +
+              VitoUtils.getStringId(uiComponentId) +
+              "|vId=" +
+              imageRequest.vitoRequestId
+        },
+    ) {
+      return ImageSourceToImagePipelineAdapter.createDataSourceSupplier(
               imageRequest.imageSource,
               imagePipeline,
               imagePipelineUtils,
@@ -176,6 +191,8 @@ class VitoImagePipelineImpl(
               viewport,
           )
           .get()
+    }
+  }
 
   override fun isInDiskCacheSync(
       imageRequest: VitoImageRequest,
