@@ -184,20 +184,34 @@ class KFrescoController(
         if (retriggerListeners && drawable.hasImage()) {
           val closeableImage =
               (drawable.closeable as? CloseableReference<*>)?.get() as? CloseableImage
-          drawable.listenerManager.replayFinalImageSet(
-              drawable.imageId,
-              imageRequest,
-              ImageOrigin.MEMORY_BITMAP_SHORTCUT,
-              closeableImage?.imageInfo,
-              drawable.obtainExtras(imageExtras = closeableImage?.extras),
-              drawable.actualImageDrawable,
-          )
+          FrescoSystrace.traceSection(
+              {
+                "CombinedImageListener#replayFinalImageSet|uid=" +
+                    VitoUtils.getStringId(drawable.imageId) +
+                    "|origin=" +
+                    ImageOrigin.MEMORY_BITMAP_SHORTCUT
+              },
+          ) {
+            drawable.listenerManager.replayFinalImageSet(
+                drawable.imageId,
+                imageRequest,
+                ImageOrigin.MEMORY_BITMAP_SHORTCUT,
+                closeableImage?.imageInfo,
+                drawable.obtainExtras(imageExtras = closeableImage?.extras),
+                drawable.actualImageDrawable,
+            )
+          }
         }
         return true
       }
 
       if (drawable.isFetchSubmitted) {
-        drawable.imagePerfListener.onDrawableReconfigured(drawable)
+        FrescoSystrace.traceSection(
+            "VitoImagePerfListener#onDrawableReconfigured|uid=v",
+            drawable.imageId,
+        ) {
+          drawable.imagePerfListener.onDrawableReconfigured(drawable)
+        }
       }
 
       // We didn't -> reset everything and set up new fetch
@@ -224,12 +238,14 @@ class KFrescoController(
 
       val options: ImageOptions = imageRequest.imageOptions
 
-      drawable.listenerManager.onSubmit(
-          imageId,
-          imageRequest,
-          callerContext,
-          drawable.obtainExtras(),
-      )
+      FrescoSystrace.traceSection("CombinedImageListener#onSubmit|uid=v", imageId) {
+        drawable.listenerManager.onSubmit(
+            imageId,
+            imageRequest,
+            callerContext,
+            drawable.obtainExtras(),
+        )
+      }
       drawable.imagePerfListener.onImageFetch(drawable)
       drawable.overlayImageLayer.setOverlay(imageRequest.resources, options)
       drawable.setupBackgroundLayer(imageRequest.resources, options)
@@ -265,11 +281,13 @@ class KFrescoController(
           if (source.isExpectedEmpty && config.handleExpectedEmptyImageSource()) {
             drawable.listenerManager.onEmptyEvent(callerContext)
             drawable.placeholderLayer.setPlaceholder(imageRequest.resources, options)
-            drawable.listenerManager.onPlaceholderSet(
-                imageId,
-                imageRequest,
-                drawable.placeholderLayer.getDataModel().maybeGetDrawable(),
-            )
+            FrescoSystrace.traceSection("CombinedImageListener#onPlaceholderSet|uid=v", imageId) {
+              drawable.listenerManager.onPlaceholderSet(
+                  imageId,
+                  imageRequest,
+                  drawable.placeholderLayer.getDataModel().maybeGetDrawable(),
+              )
+            }
             return true
           }
         }
@@ -293,11 +311,13 @@ class KFrescoController(
       if (!hasImage) {
         // The image is not in cache -> Set up layers visible until the image is available
         drawable.placeholderLayer.setPlaceholder(imageRequest.resources, options)
-        drawable.listenerManager.onPlaceholderSet(
-            imageId,
-            imageRequest,
-            drawable.placeholderLayer.getDataModel().maybeGetDrawable(),
-        )
+        FrescoSystrace.traceSection("CombinedImageListener#onPlaceholderSet|uid=v", imageId) {
+          drawable.listenerManager.onPlaceholderSet(
+              imageId,
+              imageRequest,
+              drawable.placeholderLayer.getDataModel().maybeGetDrawable(),
+          )
+        }
 
         drawable.setupProgressLayer(imageRequest.resources, options)
       }
@@ -361,20 +381,29 @@ class KFrescoController(
   ) {
     val extras = drawable.obtainExtras()
     drawable.actualImageLayer.setActualImageDrawable(imageRequest.imageOptions, actualImageDrawable)
-    drawable.listenerManager.onFinalImageSet(
-        imageId,
-        imageRequest,
-        ImageOrigin.LOCAL,
-        ImageInfoImpl(
-            actualImageDrawable.intrinsicWidth,
-            actualImageDrawable.intrinsicHeight,
-            0,
-            ImmutableQualityInfo.FULL_QUALITY,
-            extras.imageExtras ?: emptyMap(),
-        ),
-        extras,
-        drawable.actualImageDrawable,
-    )
+    FrescoSystrace.traceSection(
+        {
+          "CombinedImageListener#onFinalImageSet|uid=" +
+              VitoUtils.getStringId(imageId) +
+              "|origin=" +
+              ImageOrigin.LOCAL
+        },
+    ) {
+      drawable.listenerManager.onFinalImageSet(
+          imageId,
+          imageRequest,
+          ImageOrigin.LOCAL,
+          ImageInfoImpl(
+              actualImageDrawable.intrinsicWidth,
+              actualImageDrawable.intrinsicHeight,
+              0,
+              ImmutableQualityInfo.FULL_QUALITY,
+              extras.imageExtras ?: emptyMap(),
+          ),
+          extras,
+          drawable.actualImageDrawable,
+      )
+    }
     drawable.onFadeListener?.onShownImmediately()
     debugOverlayHandler?.update(drawable)
   }
@@ -448,16 +477,27 @@ class KFrescoController(
       listenerManager.onImageSet(imageReference, viewportDimensions)
 
       if (isIntermediateImage) {
-        listenerManager.onIntermediateImageSet(imageId, imageRequest, imageInfo)
+        FrescoSystrace.traceSection("CombinedImageListener#onIntermediateImageSet|uid=v", imageId) {
+          listenerManager.onIntermediateImageSet(imageId, imageRequest, imageInfo)
+        }
       } else {
-        listenerManager.onFinalImageSet(
-            imageId,
-            imageRequest,
-            ImageOrigin.MEMORY_BITMAP_SHORTCUT,
-            imageInfo,
-            obtainExtras(image = imageReference),
-            actualImageDrawable,
-        )
+        FrescoSystrace.traceSection(
+            {
+              "CombinedImageListener#onFinalImageSet|uid=" +
+                  VitoUtils.getStringId(imageId) +
+                  "|origin=" +
+                  ImageOrigin.MEMORY_BITMAP_SHORTCUT
+            },
+        ) {
+          listenerManager.onFinalImageSet(
+              imageId,
+              imageRequest,
+              ImageOrigin.MEMORY_BITMAP_SHORTCUT,
+              imageInfo,
+              obtainExtras(image = imageReference),
+              actualImageDrawable,
+          )
+        }
       }
       onFadeListener?.onShownImmediately()
       debugOverlayHandler?.update(this)

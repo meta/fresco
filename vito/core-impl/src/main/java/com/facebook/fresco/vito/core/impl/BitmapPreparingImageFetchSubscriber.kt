@@ -14,6 +14,7 @@ import com.facebook.common.references.CloseableReference
 import com.facebook.datasource.DataSource
 import com.facebook.datasource.DataSubscriber
 import com.facebook.fresco.ui.common.ControllerListener2
+import com.facebook.fresco.ui.common.VitoUtils
 import com.facebook.fresco.vito.core.VitoImageRequest
 import com.facebook.fresco.vito.options.ImageOptions
 import com.facebook.fresco.vito.renderer.ImageDataModel
@@ -125,16 +126,30 @@ class BitmapPreparingImageFetchSubscriber(
             return
           }
           if (isFinalResult) {
-            drawable.listenerManager.onFinalImageSet(
-                imageId,
-                request,
-                origin,
-                imageInfo,
-                extras,
-                drawable.actualImageDrawable,
-            )
+            FrescoSystrace.traceSection(
+                {
+                  "CombinedImageListener#onFinalImageSet|uid=" +
+                      VitoUtils.getStringId(imageId) +
+                      "|origin=" +
+                      origin
+                },
+            ) {
+              drawable.listenerManager.onFinalImageSet(
+                  imageId,
+                  request,
+                  origin,
+                  imageInfo,
+                  extras,
+                  drawable.actualImageDrawable,
+              )
+            }
           } else {
-            drawable.listenerManager.onIntermediateImageSet(imageId, request, imageInfo)
+            FrescoSystrace.traceSection(
+                "CombinedImageListener#onIntermediateImageSet|uid=v",
+                imageId,
+            ) {
+              drawable.listenerManager.onIntermediateImageSet(imageId, request, imageInfo)
+            }
           }
           if (isCurrent(sequence)) {
             invalidate(drawable)
@@ -234,15 +249,22 @@ class BitmapPreparingImageFetchSubscriber(
       return
     }
     if (isFinalResult) {
-      drawable.listenerManager.onFailure(
-          imageId,
-          request,
-          drawable.actualImageLayer.getDataModel().maybeGetDrawable(),
-          throwable,
-          extras,
-      )
+      FrescoSystrace.traceSection("CombinedImageListener#onFailure|uid=v", imageId) {
+        drawable.listenerManager.onFailure(
+            imageId,
+            request,
+            drawable.actualImageLayer.getDataModel().maybeGetDrawable(),
+            throwable,
+            extras,
+        )
+      }
     } else {
-      drawable.listenerManager.onIntermediateImageFailed(imageId, request, throwable)
+      FrescoSystrace.traceSection(
+          "CombinedImageListener#onIntermediateImageFailed|uid=v",
+          imageId,
+      ) {
+        drawable.listenerManager.onIntermediateImageFailed(imageId, request, throwable)
+      }
     }
     if (isCurrent(sequence)) {
       drawable.imagePerfListener.onImageError(drawable)

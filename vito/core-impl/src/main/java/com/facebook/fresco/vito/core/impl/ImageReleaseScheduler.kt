@@ -10,6 +10,7 @@ package com.facebook.fresco.vito.core.impl
 import android.os.Handler
 import android.os.Looper
 import com.facebook.drawee.components.DeferredReleaser
+import com.facebook.imagepipeline.systrace.FrescoSystrace
 
 object ImageReleaseScheduler {
 
@@ -41,7 +42,12 @@ object ImageReleaseScheduler {
     if (!enableReleaseImmediately) {
       return
     }
-    drawable.imagePerfListener.onReleaseImmediately(drawable)
+    FrescoSystrace.traceSection(
+        "VitoImagePerfListener#onReleaseImmediately|uid=v",
+        drawable.imageId,
+    ) {
+      drawable.imagePerfListener.onReleaseImmediately(drawable)
+    }
     drawable.reset()
   }
 
@@ -51,7 +57,12 @@ object ImageReleaseScheduler {
     if (!enableReleaseDelayed || drawable.releaseState.delayedReleasePending) {
       return
     }
-    drawable.imagePerfListener.onScheduleReleaseDelayed(drawable)
+    FrescoSystrace.traceSection(
+        "VitoImagePerfListener#onScheduleReleaseDelayed|uid=v",
+        drawable.imageId,
+    ) {
+      drawable.imagePerfListener.onScheduleReleaseDelayed(drawable)
+    }
     handler.postDelayed(drawable.releaseState, releaseDelayMs)
     if (improveDelayedReleasing) {
       drawable.releaseState.delayedReleasePending = true
@@ -64,7 +75,12 @@ object ImageReleaseScheduler {
       return
     }
     cancelReleaseDelayed(drawable)
-    drawable.imagePerfListener.onScheduleReleaseNextFrame(drawable)
+    FrescoSystrace.traceSection(
+        "VitoImagePerfListener#onScheduleReleaseNextFrame|uid=v",
+        drawable.imageId,
+    ) {
+      drawable.imagePerfListener.onScheduleReleaseNextFrame(drawable)
+    }
     deferredReleaser.scheduleDeferredRelease(drawable.releaseState)
   }
 

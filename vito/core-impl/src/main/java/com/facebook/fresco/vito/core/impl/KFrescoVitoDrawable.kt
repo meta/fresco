@@ -189,7 +189,11 @@ class KFrescoVitoDrawable(
     FrescoSystrace.traceSection("KFrescoVitoDrawable#reset|uid=v", _imageId) {
       // Clear before the layers reset: ending their animators fires fade-end callbacks.
       onFadeListener = null
-      imageRequest?.let { listenerManager.onRelease(imageId, it, obtainExtras()) }
+      imageRequest?.let { request ->
+        FrescoSystrace.traceSection("CombinedImageListener#onRelease|uid=v", imageId) {
+          listenerManager.onRelease(imageId, request, obtainExtras())
+        }
+      }
       imagePerfListener.onImageRelease(this)
       ImageReleaseScheduler.cancelAllReleasing(this)
       errorShown = false
