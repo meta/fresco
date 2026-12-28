@@ -16,6 +16,7 @@ import com.facebook.common.references.CloseableReference
 import com.facebook.imagepipeline.bitmaps.PlatformBitmapFactory
 import com.facebook.imagepipeline.image.CloseableImage
 import com.facebook.imagepipeline.image.CloseableStaticBitmap
+import com.facebook.imagepipeline.instrumentation.FrescoInstrumenter
 import com.facebook.imagepipeline.request.Postprocessor
 import com.facebook.imagepipeline.request.RepeatedPostprocessor
 import com.facebook.imagepipeline.request.RepeatedPostprocessorRunner
@@ -140,7 +141,7 @@ class PostprocessorProducer(
     }
 
     fun submitPostprocessing() {
-      mExecutor.execute(
+      val postprocessRunnable =
           object : Runnable {
             override fun run() {
               FrescoSystrace.traceSection(
@@ -167,7 +168,12 @@ class PostprocessorProducer(
                 clearRunningAndStartIfDirty()
               }
             }
-          },
+          }
+      mExecutor.execute(
+          FrescoInstrumenter.decorateRunnable(
+              postprocessRunnable,
+              "PostprocessorProducer_submitPostprocessing",
+          ) ?: postprocessRunnable,
       )
     }
 

@@ -9,6 +9,7 @@ package com.facebook.imagepipeline.producers
 
 import android.util.Pair
 import com.facebook.common.internal.Preconditions
+import com.facebook.imagepipeline.instrumentation.FrescoInstrumenter
 import com.facebook.imagepipeline.systrace.FrescoSystrace
 import com.facebook.infer.annotation.Nullsafe
 import java.util.concurrent.ConcurrentLinkedQueue
@@ -92,7 +93,7 @@ class ThrottlingProducer<T>(
       }
 
       if (nextRequestPair != null) {
-        mExecutor.execute {
+        val dequeuedRunnable = Runnable {
           FrescoSystrace.traceSection(
               "ThrottlingProducer#dequeued|requestId=",
               nextRequestPair.second.id,
@@ -103,6 +104,10 @@ class ThrottlingProducer<T>(
             )
           }
         }
+        mExecutor.execute(
+            FrescoInstrumenter.decorateRunnable(dequeuedRunnable, "ThrottlingProducer_dequeue")
+                ?: dequeuedRunnable,
+        )
       }
     }
   }
