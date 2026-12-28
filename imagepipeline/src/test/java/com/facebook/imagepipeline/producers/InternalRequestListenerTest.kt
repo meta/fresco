@@ -10,13 +10,17 @@ package com.facebook.imagepipeline.producers
 import com.facebook.imagepipeline.listener.RequestListener
 import com.facebook.imagepipeline.listener.RequestListener2
 import com.facebook.imagepipeline.request.ImageRequest
+import com.facebook.imagepipeline.systrace.FrescoSystrace
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.Test
+import org.junit.runner.RunWith
 import org.mockito.Mockito
+import org.robolectric.RobolectricTestRunner
 
+@RunWith(RobolectricTestRunner::class)
 class InternalRequestListenerTest {
   private val legacy = Mockito.mock(RequestListener::class.java)
   private val modern = Mockito.mock(RequestListener2::class.java)
@@ -102,6 +106,47 @@ class InternalRequestListenerTest {
     Mockito.verify(modern).onRequestCancellation(context)
     Mockito.verifyNoInteractions(legacy)
     assertThat(InternalRequestListener(null, null).requiresExtraMap(context, "producer")).isFalse()
+  }
+
+  @Test
+  fun requestStartAndEndAreTracedWithTheRequestId() {
+    val sections = mutableListOf<String>()
+    var open = 0
+    FrescoSystrace.provide(
+        object : FrescoSystrace.Systrace {
+          override fun beginSection(name: String) {
+            sections += name
+            open++
+          }
+
+          override fun beginSectionWithArgs(name: String) = FrescoSystrace.NO_OP_ARGS_BUILDER
+
+          override fun endSection() {
+            open--
+          }
+
+          override fun isTracing() = true
+        },
+    )
+    try {
+      listener.onRequestStart(context("1", false))
+      listener.onRequestSuccess(context("1", false))
+      listener.onRequestStart(context("2", true))
+      listener.onRequestFailure(context("2", true), IllegalStateException("failure"))
+      listener.onRequestCancellation(context("3", false))
+    } finally {
+      FrescoSystrace.provide(null)
+    }
+
+    assertThat(sections)
+        .containsExactly(
+            "ImageRequest#onRequestStart|requestId=1",
+            "ImageRequest#onRequestSuccess|requestId=1",
+            "ImageRequest#onRequestStart|requestId=2",
+            "ImageRequest#onRequestFailure|requestId=2",
+            "ImageRequest#onRequestCancellation|requestId=3",
+        )
+    assertThat(open).isZero()
   }
 
   @Test(timeout = 30000)
