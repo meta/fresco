@@ -19,6 +19,7 @@ import com.facebook.fresco.vito.options.ImageOptions
 import com.facebook.fresco.vito.renderer.ImageDataModel
 import com.facebook.imagepipeline.image.CloseableBitmap
 import com.facebook.imagepipeline.image.CloseableImage
+import com.facebook.imagepipeline.systrace.FrescoSystrace
 import java.util.concurrent.Executor
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.atomic.AtomicReference
@@ -37,164 +38,174 @@ class BitmapPreparingImageFetchSubscriber(
   private var resultSequence = 0L
 
   override fun onNewResult(dataSource: DataSource<CloseableReference<CloseableImage>>) {
-    assertOnUiThread()
-    if (imageId != drawable.imageId) {
-      return
-    }
-    val request = drawable.imageRequest ?: return
-
-    val result: CloseableReference<CloseableImage>? = dataSource.result
-
-    if (result == null || !result.isValid) {
-      result?.close()
-      onFailure(dataSource)
-      return
-    }
-
-    val sequence = ++resultSequence
-    val image = result.get()
-    val isFinished = dataSource.isFinished
-    val isFinalResult = notifyFinalResult(dataSource)
-    val origin = imageOriginFromExtras(dataSource.extras)
-    val extras = drawable.obtainExtras(dataSource, result)
-
-    val pendingResult = AtomicReference<CloseableReference<CloseableImage>?>(result)
-    fun releasePendingResult() {
-      pendingResult.getAndSet(null)?.close()
-    }
-
-    fun prepareResult(): Result<ImageDataModel> = runCatching {
-      checkNotNull(imageToDataModelMapper(request.resources, image, request.imageOptions)) {
-        "Could not create an image data model"
-      }
-    }
-
-    fun applyPreparedResult(prepared: Result<ImageDataModel>) {
-      assertOnUiThread()
-      val ownedResult = pendingResult.getAndSet(null) ?: return
-      ownedResult.use {
-        if (!isCurrent(sequence)) {
-          return
-        }
-        val model = prepared.getOrElse { throwable ->
-          handleFailure(request, throwable, isFinished, isFinalResult, extras)
-          return
-        }
-        val imageInfo = ownedResult.get().imageInfo
-        // Keep local ownership through callbacks that may reset and close the drawable's copy.
-        drawable.closeable = ownedResult.clone()
-        drawable.actualImageLayer.setActualImage(request.imageOptions, model)
-        if (!isCurrent(sequence)) {
-          return
-        }
-        val fadeListener = drawable.onFadeListener
-        val fadeDurationMs = request.imageOptions.fadeDurationMs
-        if (fadeListener != null && fadeDurationMs > 0) {
-          fadeListener.onFadeStarted()
-          if (!isCurrent(sequence)) {
-            return
-          }
-          drawable.actualImageLayer.fadeIn(fadeDurationMs) {
-            if (isCurrent(sequence) && drawable.onFadeListener === fadeListener) {
-              fadeListener.onFadeFinished()
-            }
-          }
-        } else {
-          drawable.actualImageLayer.fadeIn(fadeDurationMs)
-          if (!isCurrent(sequence)) {
-            return
-          }
-          fadeListener?.onShownImmediately()
-        }
-        if (!isCurrent(sequence)) {
-          return
-        }
-        drawable.placeholderLayer.fadeOut(fadeDurationMs, true)
-        if (!isCurrent(sequence)) {
-          return
-        }
-        if (isFinished) {
-          drawable.hideProgressLayer()
-        }
-        if (!isCurrent(sequence)) {
-          return
-        }
-        if (isFinalResult) {
-          drawable.listenerManager.onFinalImageSet(
-              imageId,
-              request,
-              origin,
-              imageInfo,
-              extras,
-              drawable.actualImageDrawable,
-          )
-        } else {
-          drawable.listenerManager.onIntermediateImageSet(imageId, request, imageInfo)
-        }
-        if (isCurrent(sequence)) {
-          invalidate(drawable)
-        }
-      }
-    }
-
-    // Drawable factories can create animations and callbacks that require the main thread.
-    val executor = preparationExecutor
-    if (
-        executor != null &&
-            image is CloseableBitmap &&
-            request.imageOptions.customDrawableFactory == null
+    FrescoSystrace.traceSection(
+        "BitmapPreparingImageFetchSubscriber#onNewResult|uid=v",
+        imageId,
     ) {
-      try {
-        executor.execute {
-          val prepared = prepareResult()
-          try {
-            uiThreadExecutor.execute { applyPreparedResult(prepared) }
-          } catch (exception: RejectedExecutionException) {
-            // Application can claim the reference only on main. A claimed reference means an
-            // inline UI callback threw, so preserve that exception and the drawable's ownership.
-            val rejectedResult = pendingResult.getAndSet(null) ?: throw exception
-            rejectedResult.close()
-            // A rejected executor cannot deliver the failure; use the main looper directly.
-            Handler(Looper.getMainLooper()).post {
-              if (isCurrent(sequence)) {
-                handleFailure(request, exception, isFinished, isFinalResult, extras)
+      assertOnUiThread()
+      if (imageId != drawable.imageId) {
+        return
+      }
+      val request = drawable.imageRequest ?: return
+
+      val result: CloseableReference<CloseableImage>? = dataSource.result
+
+      if (result == null || !result.isValid) {
+        result?.close()
+        onFailure(dataSource)
+        return
+      }
+
+      val sequence = ++resultSequence
+      val image = result.get()
+      val isFinished = dataSource.isFinished
+      val isFinalResult = notifyFinalResult(dataSource)
+      val origin = imageOriginFromExtras(dataSource.extras)
+      val extras = drawable.obtainExtras(dataSource, result)
+
+      val pendingResult = AtomicReference<CloseableReference<CloseableImage>?>(result)
+      fun releasePendingResult() {
+        pendingResult.getAndSet(null)?.close()
+      }
+
+      fun prepareResult(): Result<ImageDataModel> = runCatching {
+        checkNotNull(imageToDataModelMapper(request.resources, image, request.imageOptions)) {
+          "Could not create an image data model"
+        }
+      }
+
+      fun applyPreparedResult(prepared: Result<ImageDataModel>) {
+        assertOnUiThread()
+        val ownedResult = pendingResult.getAndSet(null) ?: return
+        ownedResult.use {
+          if (!isCurrent(sequence)) {
+            return
+          }
+          val model = prepared.getOrElse { throwable ->
+            handleFailure(request, throwable, isFinished, isFinalResult, extras)
+            return
+          }
+          val imageInfo = ownedResult.get().imageInfo
+          // Keep local ownership through callbacks that may reset and close the drawable's copy.
+          drawable.closeable = ownedResult.clone()
+          drawable.actualImageLayer.setActualImage(request.imageOptions, model)
+          if (!isCurrent(sequence)) {
+            return
+          }
+          val fadeListener = drawable.onFadeListener
+          val fadeDurationMs = request.imageOptions.fadeDurationMs
+          if (fadeListener != null && fadeDurationMs > 0) {
+            fadeListener.onFadeStarted()
+            if (!isCurrent(sequence)) {
+              return
+            }
+            drawable.actualImageLayer.fadeIn(fadeDurationMs) {
+              if (isCurrent(sequence) && drawable.onFadeListener === fadeListener) {
+                fadeListener.onFadeFinished()
               }
             }
-          } catch (exception: Exception) {
-            releasePendingResult()
-            throw exception
+          } else {
+            drawable.actualImageLayer.fadeIn(fadeDurationMs)
+            if (!isCurrent(sequence)) {
+              return
+            }
+            fadeListener?.onShownImmediately()
           }
-        }
-      } catch (exception: RejectedExecutionException) {
-        val rejectedResult = pendingResult.getAndSet(null) ?: throw exception
-        rejectedResult.use {
+          if (!isCurrent(sequence)) {
+            return
+          }
+          drawable.placeholderLayer.fadeOut(fadeDurationMs, true)
+          if (!isCurrent(sequence)) {
+            return
+          }
+          if (isFinished) {
+            drawable.hideProgressLayer()
+          }
+          if (!isCurrent(sequence)) {
+            return
+          }
+          if (isFinalResult) {
+            drawable.listenerManager.onFinalImageSet(
+                imageId,
+                request,
+                origin,
+                imageInfo,
+                extras,
+                drawable.actualImageDrawable,
+            )
+          } else {
+            drawable.listenerManager.onIntermediateImageSet(imageId, request, imageInfo)
+          }
           if (isCurrent(sequence)) {
-            handleFailure(request, exception, isFinished, isFinalResult, extras)
+            invalidate(drawable)
           }
         }
-      } catch (exception: Exception) {
-        releasePendingResult()
-        throw exception
       }
-    } else {
-      applyPreparedResult(prepareResult())
+
+      // Drawable factories can create animations and callbacks that require the main thread.
+      val executor = preparationExecutor
+      if (
+          executor != null &&
+              image is CloseableBitmap &&
+              request.imageOptions.customDrawableFactory == null
+      ) {
+        try {
+          executor.execute {
+            val prepared = prepareResult()
+            try {
+              uiThreadExecutor.execute { applyPreparedResult(prepared) }
+            } catch (exception: RejectedExecutionException) {
+              // Application can claim the reference only on main. A claimed reference means an
+              // inline UI callback threw, so preserve that exception and the drawable's ownership.
+              val rejectedResult = pendingResult.getAndSet(null) ?: throw exception
+              rejectedResult.close()
+              // A rejected executor cannot deliver the failure; use the main looper directly.
+              Handler(Looper.getMainLooper()).post {
+                if (isCurrent(sequence)) {
+                  handleFailure(request, exception, isFinished, isFinalResult, extras)
+                }
+              }
+            } catch (exception: Exception) {
+              releasePendingResult()
+              throw exception
+            }
+          }
+        } catch (exception: RejectedExecutionException) {
+          val rejectedResult = pendingResult.getAndSet(null) ?: throw exception
+          rejectedResult.use {
+            if (isCurrent(sequence)) {
+              handleFailure(request, exception, isFinished, isFinalResult, extras)
+            }
+          }
+        } catch (exception: Exception) {
+          releasePendingResult()
+          throw exception
+        }
+      } else {
+        applyPreparedResult(prepareResult())
+      }
     }
   }
 
   override fun onFailure(dataSource: DataSource<CloseableReference<CloseableImage>>) {
-    assertOnUiThread()
-    if (imageId != drawable.imageId) {
-      return
-    }
-    val request = drawable.imageRequest ?: return
-    dataSource.result.use { result ->
-      handleFailure(
-          request,
-          dataSource.failureCause,
-          dataSource.isFinished,
-          notifyFinalResult(dataSource),
-          drawable.obtainExtras(dataSource, result),
-      )
+    FrescoSystrace.traceSection(
+        "BitmapPreparingImageFetchSubscriber#onFailure|uid=v",
+        imageId,
+    ) {
+      assertOnUiThread()
+      if (imageId != drawable.imageId) {
+        return
+      }
+      val request = drawable.imageRequest ?: return
+      dataSource.result.use { result ->
+        handleFailure(
+            request,
+            dataSource.failureCause,
+            dataSource.isFinished,
+            notifyFinalResult(dataSource),
+            drawable.obtainExtras(dataSource, result),
+        )
+      }
     }
   }
 
@@ -243,8 +254,13 @@ class BitmapPreparingImageFetchSubscriber(
   }
 
   override fun onCancellation(dataSource: DataSource<CloseableReference<CloseableImage>>) {
-    assertOnUiThread()
-    resultSequence++
+    FrescoSystrace.traceSection(
+        "BitmapPreparingImageFetchSubscriber#onCancellation|uid=v",
+        imageId,
+    ) {
+      assertOnUiThread()
+      resultSequence++
+    }
   }
 
   override fun onProgressUpdate(dataSource: DataSource<CloseableReference<CloseableImage>>) {
