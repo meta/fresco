@@ -49,6 +49,7 @@ import com.facebook.imagepipeline.image.CloseableImage
 import com.facebook.imagepipeline.image.CloseableStaticBitmap
 import com.facebook.imagepipeline.image.ImageInfoImpl
 import com.facebook.imagepipeline.image.ImmutableQualityInfo
+import com.facebook.imagepipeline.systrace.FrescoSystrace
 import com.facebook.imagepipeline.systrace.FrescoSystrace.traceSection
 import java.util.concurrent.Executor
 
@@ -275,7 +276,10 @@ class KFrescoController(
       }
 
       // Check if the image is in cache
-      val cachedImage = vitoImagePipeline.getCachedImage(imageRequest)
+      val cachedImage =
+          FrescoSystrace.traceSection("KFrescoController#getCachedImage|uid=v", imageId) {
+            vitoImagePipeline.getCachedImage(imageRequest)
+          }
 
       val isIntermediateImage =
           config.useIntermediateImagesAsPlaceholder() &&
@@ -300,39 +304,46 @@ class KFrescoController(
 
       // Fetch the image
       lightweightBackgroundThreadExecutor.execute {
-        if (imageId != drawable.imageId) {
-          return@execute
-        }
-        val dataSource: DataSource<CloseableReference<CloseableImage>> =
-            vitoImagePipeline.fetchDecodedImage(imageRequest, callerContext, null, imageId)
-        if (config.handleImageResultInBackground()) {
-          dataSource.subscribe(
-              BitmapPreparingImageFetchSubscriber(
-                  imageId,
-                  drawable,
-                  imageToDataModelMapper,
-                  debugOverlayHandler,
+        FrescoSystrace.traceSection("KFrescoController#fetchRunnable|uid=v", imageId) {
+          if (imageId != drawable.imageId) {
+            return@execute
+          }
+          val dataSource: DataSource<CloseableReference<CloseableImage>> =
+              vitoImagePipeline.fetchDecodedImage(imageRequest, callerContext, null, imageId)
+          FrescoSystrace.traceSection(
+              "KFrescoController#subscribe|vId=",
+              imageRequest.vitoRequestId,
+          ) {
+            if (config.handleImageResultInBackground()) {
+              dataSource.subscribe(
+                  BitmapPreparingImageFetchSubscriber(
+                      imageId,
+                      drawable,
+                      imageToDataModelMapper,
+                      debugOverlayHandler,
+                      uiThreadExecutor,
+                      lightweightBackgroundThreadExecutor,
+                  ),
                   uiThreadExecutor,
-                  lightweightBackgroundThreadExecutor,
-              ),
-              uiThreadExecutor,
-          )
-        } else {
-          dataSource.subscribe(
-              ImageFetchSubscriber(
-                  imageId,
-                  drawable,
-                  imageToDataModelMapper,
-                  debugOverlayHandler,
+              )
+            } else {
+              dataSource.subscribe(
+                  ImageFetchSubscriber(
+                      imageId,
+                      drawable,
+                      imageToDataModelMapper,
+                      debugOverlayHandler,
+                      uiThreadExecutor,
+                  ),
                   uiThreadExecutor,
-              ),
-              uiThreadExecutor,
-          )
-        }
-        if (config.fixKotlinDataSourceRace()) {
-          drawable.setDataSource(imageId, dataSource)
-        } else {
-          drawable.dataSource = dataSource
+              )
+            }
+            if (config.fixKotlinDataSourceRace()) {
+              drawable.setDataSource(imageId, dataSource)
+            } else {
+              drawable.dataSource = dataSource
+            }
+          }
         }
       }
       drawable.setFetchSubmitted(true)
@@ -407,44 +418,54 @@ class KFrescoController(
       imageReference: CloseableReference<CloseableImage>?,
       isIntermediateImage: Boolean = false,
   ): Boolean {
-    traceSection("KFrescoController#setActualImage") {
-      try {
-        if (!CloseableReference.isValid(imageReference)) {
-          return false
-        }
+    val isTracing = FrescoSystrace.isTracing()
+    if (isTracing) {
+      FrescoSystrace.beginSection(
+          "KFrescoController#setActualImage|uid=" +
+              VitoUtils.getStringId(imageId) +
+              "|vId=" +
+              imageRequest.vitoRequestId,
+      )
+    }
+    try {
+      if (!CloseableReference.isValid(imageReference)) {
+        return false
+      }
 
-        val image = imageReference?.get() ?: return false
-        setFetchSubmitted(true)
-        closeable = imageReference.clone()
-        actualImageLayer.setActualImage(
-            imageRequest.resources,
-            imageRequest.imageOptions,
-            image,
-            imageToDataModelMapper,
+      val image = imageReference?.get() ?: return false
+      setFetchSubmitted(true)
+      closeable = imageReference.clone()
+      actualImageLayer.setActualImage(
+          imageRequest.resources,
+          imageRequest.imageOptions,
+          image,
+          imageToDataModelMapper,
+      )
+      // TODO(T105148151): trigger listeners
+      invalidateSelf()
+
+      val imageInfo = image.imageInfo
+      listenerManager.onImageSet(imageReference, viewportDimensions)
+
+      if (isIntermediateImage) {
+        listenerManager.onIntermediateImageSet(imageId, imageRequest, imageInfo)
+      } else {
+        listenerManager.onFinalImageSet(
+            imageId,
+            imageRequest,
+            ImageOrigin.MEMORY_BITMAP_SHORTCUT,
+            imageInfo,
+            obtainExtras(image = imageReference),
+            actualImageDrawable,
         )
-        // TODO(T105148151): trigger listeners
-        invalidateSelf()
-
-        val imageInfo = image.imageInfo
-        listenerManager.onImageSet(imageReference, viewportDimensions)
-
-        if (isIntermediateImage) {
-          listenerManager.onIntermediateImageSet(imageId, imageRequest, imageInfo)
-        } else {
-          listenerManager.onFinalImageSet(
-              imageId,
-              imageRequest,
-              ImageOrigin.MEMORY_BITMAP_SHORTCUT,
-              imageInfo,
-              obtainExtras(image = imageReference),
-              actualImageDrawable,
-          )
-        }
-        onFadeListener?.onShownImmediately()
-        debugOverlayHandler?.update(this)
-        return true
-      } finally {
-        CloseableReference.closeSafely(imageReference)
+      }
+      onFadeListener?.onShownImmediately()
+      debugOverlayHandler?.update(this)
+      return true
+    } finally {
+      CloseableReference.closeSafely(imageReference)
+      if (isTracing) {
+        FrescoSystrace.endSection()
       }
     }
   }

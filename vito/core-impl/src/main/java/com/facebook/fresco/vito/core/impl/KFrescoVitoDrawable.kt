@@ -27,6 +27,7 @@ import com.facebook.fresco.vito.core.VitoImageRequest
 import com.facebook.fresco.vito.listener.ImageListener
 import com.facebook.fresco.vito.renderer.DrawableImageDataModel
 import com.facebook.imagepipeline.image.CloseableImage
+import com.facebook.imagepipeline.systrace.FrescoSystrace
 import java.io.Closeable
 import java.io.IOException
 
@@ -185,39 +186,41 @@ class KFrescoVitoDrawable(
   }
 
   fun reset() {
-    // Clear before the layers reset: ending their animators fires fade-end callbacks.
-    onFadeListener = null
-    imageRequest?.let { listenerManager.onRelease(imageId, it, obtainExtras()) }
-    imagePerfListener.onImageRelease(this)
-    ImageReleaseScheduler.cancelAllReleasing(this)
-    errorShown = false
-    retryWithKeptRequest = null
-    _imageId = 0
-    closeable = null
-    dataSource = null
-    imageRequest = null
-    _isLoading = false
-    callerContext = null
-    _intrinsicWidth = -1
-    _intrinsicHeight = -1
-    forceReloadIfImageAlreadySet = false
-    retriggerListenersIfImageAlreadySet = false
+    FrescoSystrace.traceSection("KFrescoVitoDrawable#reset|uid=v", _imageId) {
+      // Clear before the layers reset: ending their animators fires fade-end callbacks.
+      onFadeListener = null
+      imageRequest?.let { listenerManager.onRelease(imageId, it, obtainExtras()) }
+      imagePerfListener.onImageRelease(this)
+      ImageReleaseScheduler.cancelAllReleasing(this)
+      errorShown = false
+      retryWithKeptRequest = null
+      _imageId = 0
+      closeable = null
+      dataSource = null
+      imageRequest = null
+      _isLoading = false
+      callerContext = null
+      _intrinsicWidth = -1
+      _intrinsicHeight = -1
+      forceReloadIfImageAlreadySet = false
+      retriggerListenersIfImageAlreadySet = false
 
-    placeholderLayer.reset()
-    actualImageLayer.reset()
-    progressLayer?.reset()
-    overlayImageLayer.reset()
-    debugOverlayImageLayer?.reset()
-    backgroundLayer?.reset()
-    hasBoundsSet = false
-    onBoundsChangedCallback = null
+      placeholderLayer.reset()
+      actualImageLayer.reset()
+      progressLayer?.reset()
+      overlayImageLayer.reset()
+      debugOverlayImageLayer?.reset()
+      backgroundLayer?.reset()
+      hasBoundsSet = false
+      onBoundsChangedCallback = null
 
-    listenerManager.onReset(
-        resetVitoImageRequestListener,
-        resetLocalVitoImageRequestListener,
-        resetLocalImagePerfStateListener,
-        resetControllerListener2,
-    )
+      listenerManager.onReset(
+          resetVitoImageRequestListener,
+          resetLocalVitoImageRequestListener,
+          resetLocalImagePerfStateListener,
+          resetControllerListener2,
+      )
+    }
   }
 
   private var drawableColorFilter: ColorFilter? = null
