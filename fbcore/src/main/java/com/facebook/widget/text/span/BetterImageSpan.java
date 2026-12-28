@@ -57,7 +57,6 @@ public class BetterImageSpan extends ReplacementSpan {
 
   protected int mWidth;
   protected int mHeight;
-  private Rect mBounds;
   private final int mAlignment;
   private final Paint.FontMetricsInt mFontMetricsInt = new Paint.FontMetricsInt();
   private final Drawable mDrawable;
@@ -128,10 +127,10 @@ public class BetterImageSpan extends ReplacementSpan {
   }
 
   public void updateBounds() {
-    mBounds = mDrawable.getBounds();
+    final Rect bounds = mDrawable.getBounds();
 
-    mWidth = mBounds.width() + mMargin.left + mMargin.right;
-    mHeight = mBounds.height();
+    mWidth = bounds.width() + mMargin.left + mMargin.right;
+    mHeight = bounds.height();
   }
 
   protected int getOffsetAboveBaseline(final int ascent, final int descent) {
