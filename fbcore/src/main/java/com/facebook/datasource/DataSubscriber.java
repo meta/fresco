@@ -7,6 +7,7 @@
 
 package com.facebook.datasource;
 
+import com.facebook.infer.annotation.Nullsafe;
 import javax.annotation.Nonnull;
 
 /**
@@ -14,6 +15,7 @@ import javax.annotation.Nonnull;
  *
  * @param <T>
  */
+@Nullsafe(Nullsafe.Mode.LOCAL)
 public interface DataSubscriber<T> {
 
   /**
