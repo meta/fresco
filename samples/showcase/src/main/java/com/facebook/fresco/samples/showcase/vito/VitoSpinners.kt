@@ -42,7 +42,7 @@ import com.facebook.imagepipeline.postprocessors.RoundPostprocessor
 
 object VitoSpinners {
 
-  val roundingOptions = Pair(
+  val roundingOptions: Pair<List<Pair<String, RoundingOptions?>>, String> = Pair(
       listOf(
           "none" to null,
           "as circle" to RoundingOptions.asCircle(),
@@ -52,7 +52,7 @@ object VitoSpinners {
       "Rounding",
   )
 
-  val borderOptions = Pair(
+  val borderOptions: Pair<List<Pair<String, BorderOptions?>>, String> = Pair(
       listOf(
           "none" to null,
           "red border" to BorderOptions.create(Color.RED, 20f),
@@ -114,7 +114,9 @@ object VitoSpinners {
       "Fading",
   )
 
-  fun placeholderOptions(resources: Resources) = Pair(
+  fun placeholderOptions(
+      resources: Resources,
+  ): Pair<List<Pair<String, (ImageOptions.Builder) -> ImageOptions.Builder>>, String> = Pair(
       listOf(
           "none" to { builder: ImageOptions.Builder -> builder.placeholder(null) },
           "image" to
@@ -137,7 +139,8 @@ object VitoSpinners {
       "Placeholder",
   )
 
-  val errorOptions = Pair(
+  val errorOptions:
+      Pair<List<Pair<String, (ImageOptions.Builder) -> ImageOptions.Builder>>, String> = Pair(
       listOf(
           "none" to { builder: ImageOptions.Builder -> builder.errorRes(0) },
           "image" to { builder: ImageOptions.Builder -> builder.errorRes(R.drawable.logo) },
@@ -149,7 +152,11 @@ object VitoSpinners {
       "Error",
   )
 
-  val progressOptions = Pair(
+  val progressOptions:
+      Pair<
+          List<Pair<String, (Context, ImageOptions.Builder) -> ImageOptions.Builder>>,
+          String,
+      > = Pair(
       listOf(
           "none" to { _: Context, builder: ImageOptions.Builder -> builder.progress(null) },
           "image" to
@@ -184,7 +191,8 @@ object VitoSpinners {
       "Progress",
   )
 
-  val overlayOptions = Pair(
+  val overlayOptions:
+      Pair<List<Pair<String, (ImageOptions.Builder) -> ImageOptions.Builder>>, String> = Pair(
       listOf(
           "none" to { builder: ImageOptions.Builder -> builder.overlayRes(0) },
           "logo" to { builder: ImageOptions.Builder -> builder.overlayRes(R.drawable.logo) },
@@ -222,7 +230,8 @@ object VitoSpinners {
       "Overlay",
   )
 
-  val postprocessorOptions = Pair(
+  val postprocessorOptions:
+      Pair<List<Pair<String, (ImageOptions.Builder) -> ImageOptions.Builder>>, String> = Pair(
       listOf(
           "none" to { builder: ImageOptions.Builder -> builder.postprocess(null) },
           "Grey Scale Post-Processor(Slow)" to
@@ -278,7 +287,8 @@ object VitoSpinners {
       "Rotation",
   )
 
-  val customDrawableFactoryOptions = Pair(
+  val customDrawableFactoryOptions:
+      Pair<List<Pair<String, (ImageOptions.Builder) -> ImageOptions.Builder>>, String> = Pair(
       listOf(
           "none" to { builder: ImageOptions.Builder -> builder.customDrawableFactory(null) },
           "blue color" to
@@ -297,7 +307,8 @@ object VitoSpinners {
       "Custom Drawable Factory",
   )
 
-  val resizeOptions = Pair(
+  val resizeOptions:
+      Pair<List<Pair<String, (ImageOptions.Builder) -> ImageOptions.Builder>>, String> = Pair(
       listOf(
           "none" to { builder: ImageOptions.Builder -> builder.resize(null) },
           "100 x 100" to

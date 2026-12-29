@@ -17,7 +17,8 @@ import com.facebook.common.internal.Preconditions
 import com.facebook.fresco.samples.showcase.R
 import com.facebook.imageformat.DefaultImageFormats
 import com.facebook.imageformat.ImageFormat
-import java.util.*
+import java.util.Random
+import java.util.UUID
 
 /** Provider for sample URIs that are used by the samples in the showcase app */
 class ImageUriProvider constructor(context: Context) {

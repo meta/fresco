@@ -10,7 +10,8 @@ package com.facebook.fresco.samples.showcase.vito
 import com.facebook.common.util.UriUtil
 import com.facebook.fresco.samples.showcase.R
 import com.facebook.fresco.samples.showcase.misc.ImageUriProvider
-import com.facebook.fresco.vito.source.*
+import com.facebook.fresco.vito.source.ImageSource
+import com.facebook.fresco.vito.source.ImageSourceProvider
 import com.facebook.imageformat.DefaultImageFormats
 import com.facebook.imageformat.ImageFormat
 
