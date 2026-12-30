@@ -8,6 +8,7 @@
 package com.facebook.common.memory;
 
 import com.facebook.common.references.ResourceReleaser;
+import com.facebook.infer.annotation.Nullsafe;
 
 /**
  * Manages a pool of reusable values of type V. The sizes of the values are described by the type S
@@ -20,6 +21,7 @@ import com.facebook.common.references.ResourceReleaser;
  *
  * <p>Known implementations: BasePool (GenericByteArrayPool, SingleByteArrayPool, BitmapPool)
  */
+@Nullsafe(Nullsafe.Mode.LOCAL)
 public interface Pool<V> extends ResourceReleaser<V>, MemoryTrimmable {
 
   /**
