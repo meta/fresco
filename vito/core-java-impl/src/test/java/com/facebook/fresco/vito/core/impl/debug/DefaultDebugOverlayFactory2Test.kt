@@ -21,10 +21,6 @@ import com.facebook.fresco.vito.core.impl.FrescoDrawable2
 import com.facebook.fresco.vito.options.ImageOptions
 import java.util.LinkedHashMap
 import org.assertj.core.api.Assertions.assertThat
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -57,7 +53,7 @@ class DefaultDebugOverlayFactory2Test {
     val factory = createFactory(showExtendedInformation = true)
     overlay.drawIdentifier = false
     factory.callSetData(overlay, frescoDrawable2, null)
-    assertTrue(overlay.drawIdentifier)
+    assertThat(overlay.drawIdentifier).isTrue()
   }
 
   @Test
@@ -65,14 +61,14 @@ class DefaultDebugOverlayFactory2Test {
     val factory = createFactory(showExtendedInformation = false)
     overlay.drawIdentifier = true
     factory.callSetData(overlay, frescoDrawable2, null)
-    assertFalse(overlay.drawIdentifier)
+    assertThat(overlay.drawIdentifier).isFalse()
   }
 
   @Test
   fun testSetData_withExtendedInfo_usesIdTagForImageId() {
     val factory = createFactory(showExtendedInformation = true)
     factory.callSetData(overlay, frescoDrawable2, null)
-    assertEquals("v42", getDebugData(overlay)["ID"]?.first)
+    assertThat(getDebugData(overlay)["ID"]?.first).isEqualTo("v42")
   }
 
   @Test
@@ -80,8 +76,8 @@ class DefaultDebugOverlayFactory2Test {
     val factory = createFactory(showExtendedInformation = false)
     factory.callSetData(overlay, frescoDrawable2, null)
     val data = getDebugData(overlay)
-    assertEquals("v42", data["test"]?.first)
-    assertNull(data["ID"])
+    assertThat(data["test"]?.first).isEqualTo("v42")
+    assertThat(data["ID"]).isNull()
   }
 
   @Test
@@ -92,8 +88,8 @@ class DefaultDebugOverlayFactory2Test {
     whenever(frescoDrawable2.actualImageHeightPx).thenReturn(480)
     factory.callSetData(overlay, frescoDrawable2, null)
     val data = getDebugData(overlay)
-    assertEquals("320x240", data["D"]?.first)
-    assertEquals("640x480", data["I"]?.first)
+    assertThat(data["D"]?.first).isEqualTo("320x240")
+    assertThat(data["I"]?.first).isEqualTo("640x480")
   }
 
   @Test
@@ -104,8 +100,8 @@ class DefaultDebugOverlayFactory2Test {
     whenever(frescoDrawable2.actualImageHeightPx).thenReturn(400)
     factory.callSetData(overlay, frescoDrawable2, null)
     val data = getDebugData(overlay)
-    assertEquals("2.0", data["DAR"]?.first)
-    assertEquals("2.0", data["IAR"]?.first)
+    assertThat(data["DAR"]?.first).isEqualTo("2.0")
+    assertThat(data["IAR"]?.first).isEqualTo("2.0")
   }
 
   @Test
@@ -113,7 +109,7 @@ class DefaultDebugOverlayFactory2Test {
     val factory = createFactory(showExtendedInformation = true)
     whenever(frescoDrawable2.actualImageHeightPx).thenReturn(0)
     factory.callSetData(overlay, frescoDrawable2, null)
-    assertNull(getDebugData(overlay)["IAR"])
+    assertThat(getDebugData(overlay)["IAR"]).isNull()
   }
 
   @Test
@@ -122,8 +118,8 @@ class DefaultDebugOverlayFactory2Test {
     whenever(frescoDrawable2.actualImageFocusPoint).thenReturn(PointF(0.5f, 0.7f))
     factory.callSetData(overlay, frescoDrawable2, null)
     val data = getDebugData(overlay)
-    assertEquals("0.5", data["FocusPointX"]?.first)
-    assertEquals("0.7", data["FocusPointY"]?.first)
+    assertThat(data["FocusPointX"]?.first).isEqualTo("0.5")
+    assertThat(data["FocusPointY"]?.first).isEqualTo("0.7")
   }
 
   @Test
@@ -131,8 +127,8 @@ class DefaultDebugOverlayFactory2Test {
     val factory = createFactory(showExtendedInformation = false)
     factory.callSetData(overlay, frescoDrawable2, null)
     val data = getDebugData(overlay)
-    assertNull(data["FocusPointX"])
-    assertNull(data["FocusPointY"])
+    assertThat(data["FocusPointX"]).isNull()
+    assertThat(data["FocusPointY"]).isNull()
   }
 
   @Test
@@ -143,9 +139,9 @@ class DefaultDebugOverlayFactory2Test {
     whenever(plainDrawable.imageRequest).thenReturn(null)
     factory.callSetData(overlay, plainDrawable, null)
     val data = getDebugData(overlay)
-    assertEquals("v99", data["ID"]?.first)
-    assertNull(data["D"])
-    assertNull(data["I"])
+    assertThat(data["ID"]?.first).isEqualTo("v99")
+    assertThat(data["D"]).isNull()
+    assertThat(data["I"]).isNull()
   }
 
   @Test
@@ -153,13 +149,11 @@ class DefaultDebugOverlayFactory2Test {
     val factory = createFactory(showExtendedInformation = true)
     factory.callSetData(overlay, frescoDrawable2, null)
     val data = getDebugData(overlay)
-    assertEquals("unknown", data["origin"]?.first)
-    assertEquals(
-        DebugOverlayImageOriginColor.getImageOriginColor("unknown"),
-        data["origin"]?.second,
-    )
-    assertEquals("unknown", data[HasExtraData.KEY_ORIGIN_SUBCATEGORY]?.first)
-    assertEquals(Color.GRAY, data[HasExtraData.KEY_ORIGIN_SUBCATEGORY]?.second)
+    assertThat(data["origin"]?.first).isEqualTo("unknown")
+    assertThat(data["origin"]?.second)
+        .isEqualTo(DebugOverlayImageOriginColor.getImageOriginColor("unknown"))
+    assertThat(data[HasExtraData.KEY_ORIGIN_SUBCATEGORY]?.first).isEqualTo("unknown")
+    assertThat(data[HasExtraData.KEY_ORIGIN_SUBCATEGORY]?.second).isEqualTo(Color.GRAY)
   }
 
   @Test
@@ -167,8 +161,9 @@ class DefaultDebugOverlayFactory2Test {
     val factory = createFactory(showExtendedInformation = false)
     factory.callSetData(overlay, frescoDrawable2, null)
     val data = getDebugData(overlay)
-    assertEquals("unknown | unknown", data["o"]?.first)
-    assertEquals(DebugOverlayImageOriginColor.getImageOriginColor("unknown"), data["o"]?.second)
+    assertThat(data["o"]?.first).isEqualTo("unknown | unknown")
+    assertThat(data["o"]?.second)
+        .isEqualTo(DebugOverlayImageOriginColor.getImageOriginColor("unknown"))
   }
 
   @Test
@@ -179,12 +174,10 @@ class DefaultDebugOverlayFactory2Test {
         mapOf("origin" to "network", HasExtraData.KEY_ORIGIN_SUBCATEGORY to "http")
     factory.callSetData(overlay, frescoDrawable2, extras)
     val data = getDebugData(overlay)
-    assertEquals("network", data["origin"]?.first)
-    assertEquals(
-        DebugOverlayImageOriginColor.getImageOriginColor("network"),
-        data["origin"]?.second,
-    )
-    assertEquals("http", data[HasExtraData.KEY_ORIGIN_SUBCATEGORY]?.first)
+    assertThat(data["origin"]?.first).isEqualTo("network")
+    assertThat(data["origin"]?.second)
+        .isEqualTo(DebugOverlayImageOriginColor.getImageOriginColor("network"))
+    assertThat(data[HasExtraData.KEY_ORIGIN_SUBCATEGORY]?.first).isEqualTo("http")
   }
 
   @Test
@@ -196,8 +189,8 @@ class DefaultDebugOverlayFactory2Test {
         mapOf("origin" to "memory_bitmap", HasExtraData.KEY_ORIGIN_SUBCATEGORY to "cache_hit")
     factory.callSetData(overlay, frescoDrawable2, extras)
     val data = getDebugData(overlay)
-    assertEquals("memory_bitmap", data["origin"]?.first)
-    assertEquals("cache_hit", data[HasExtraData.KEY_ORIGIN_SUBCATEGORY]?.first)
+    assertThat(data["origin"]?.first).isEqualTo("memory_bitmap")
+    assertThat(data[HasExtraData.KEY_ORIGIN_SUBCATEGORY]?.first).isEqualTo("cache_hit")
   }
 
   @Test
@@ -210,8 +203,8 @@ class DefaultDebugOverlayFactory2Test {
         mapOf("origin" to "memory_bitmap", HasExtraData.KEY_ORIGIN_SUBCATEGORY to "cache_hit")
     factory.callSetData(overlay, frescoDrawable2, extras)
     val data = getDebugData(overlay)
-    assertEquals("disk", data["origin"]?.first)
-    assertEquals("disk_cache", data[HasExtraData.KEY_ORIGIN_SUBCATEGORY]?.first)
+    assertThat(data["origin"]?.first).isEqualTo("disk")
+    assertThat(data[HasExtraData.KEY_ORIGIN_SUBCATEGORY]?.first).isEqualTo("disk_cache")
   }
 
   @Test
@@ -222,7 +215,7 @@ class DefaultDebugOverlayFactory2Test {
     extras.shortcutExtras = mapOf("image_format" to "PNG")
     extras.datasourceExtras = mapOf("image_format" to "WEBP")
     factory.callSetData(overlay, frescoDrawable2, extras)
-    assertEquals("JPEG", getDebugData(overlay)["format"]?.first)
+    assertThat(getDebugData(overlay)["format"]?.first).isEqualTo("JPEG")
   }
 
   @Test
@@ -232,7 +225,7 @@ class DefaultDebugOverlayFactory2Test {
     extras.imageExtras = null
     extras.shortcutExtras = mapOf("image_format" to "PNG")
     factory.callSetData(overlay, frescoDrawable2, extras)
-    assertEquals("PNG", getDebugData(overlay)["format"]?.first)
+    assertThat(getDebugData(overlay)["format"]?.first).isEqualTo("PNG")
   }
 
   @Test
@@ -243,7 +236,7 @@ class DefaultDebugOverlayFactory2Test {
     extras.shortcutExtras = null
     extras.datasourceExtras = mapOf("image_format" to "WEBP")
     factory.callSetData(overlay, frescoDrawable2, extras)
-    assertEquals("WEBP", getDebugData(overlay)["format"]?.first)
+    assertThat(getDebugData(overlay)["format"]?.first).isEqualTo("WEBP")
   }
 
   @Test
@@ -254,7 +247,7 @@ class DefaultDebugOverlayFactory2Test {
     extras.shortcutExtras = null
     extras.datasourceExtras = null
     factory.callSetData(overlay, frescoDrawable2, extras)
-    assertNull(getDebugData(overlay)["format"])
+    assertThat(getDebugData(overlay)["format"]).isNull()
   }
 
   @Test
@@ -263,7 +256,7 @@ class DefaultDebugOverlayFactory2Test {
     val extras = Extras()
     extras.imageExtras = mapOf("image_format" to "")
     factory.callSetData(overlay, frescoDrawable2, extras)
-    assertNull(getDebugData(overlay)["format"])
+    assertThat(getDebugData(overlay)["format"]).isNull()
   }
 
   @Test
@@ -274,8 +267,8 @@ class DefaultDebugOverlayFactory2Test {
     extras.imageSourceExtras = mapOf("src_key1" to "val1", "src_key2" to "val2")
     factory.callSetData(overlay, frescoDrawable2, extras)
     val data = getDebugData(overlay)
-    assertEquals("val1", data["src_key1"]?.first)
-    assertEquals("val2", data["src_key2"]?.first)
+    assertThat(data["src_key1"]?.first).isEqualTo("val1")
+    assertThat(data["src_key2"]?.first).isEqualTo("val2")
   }
 
   @Test
@@ -284,7 +277,7 @@ class DefaultDebugOverlayFactory2Test {
     val extras = Extras()
     extras.imageSourceExtras = mapOf("src_key1" to "val1")
     factory.callSetData(overlay, frescoDrawable2, extras)
-    assertNull(getDebugData(overlay)["src_key1"])
+    assertThat(getDebugData(overlay)["src_key1"]).isNull()
   }
 
   @Test
@@ -292,7 +285,7 @@ class DefaultDebugOverlayFactory2Test {
     val factory = createFactory(showExtendedInformation = false)
     factory.setShowExtendedImageSourceExtraInformation(true)
     factory.callSetData(overlay, frescoDrawable2, null)
-    assertNull(getDebugData(overlay)["src_key1"])
+    assertThat(getDebugData(overlay)["src_key1"]).isNull()
   }
 
   @Test
@@ -314,7 +307,7 @@ class DefaultDebugOverlayFactory2Test {
   fun testSetData_withNullImageRequest_skipsScaleType() {
     val factory = createFactory(showExtendedInformation = true)
     factory.callSetData(overlay, frescoDrawable2, null)
-    assertNull(getDebugData(overlay)["scale"])
+    assertThat(getDebugData(overlay)["scale"]).isNull()
   }
 
   @Test
@@ -323,7 +316,7 @@ class DefaultDebugOverlayFactory2Test {
     val imageRequest: VitoImageRequest = mock()
     whenever(frescoDrawable2.imageRequest).thenReturn(imageRequest)
     factory.callSetData(overlay, frescoDrawable2, null)
-    assertNull(getDebugData(overlay)["scale"])
+    assertThat(getDebugData(overlay)["scale"]).isNull()
   }
 
   private fun createFactory(showExtendedInformation: Boolean = true): TestableFactory {
