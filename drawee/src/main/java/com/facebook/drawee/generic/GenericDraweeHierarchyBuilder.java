@@ -38,7 +38,8 @@ public class GenericDraweeHierarchyBuilder {
   public static final ScalingUtils.ScaleType DEFAULT_ACTUAL_IMAGE_SCALE_TYPE =
       ScalingUtils.ScaleType.CENTER_CROP;
 
-  private Resources mResources;
+  private final Resources mResources;
+  private final @Nullable Resources.Theme mTheme;
 
   private int mFadeDuration;
 
@@ -68,7 +69,16 @@ public class GenericDraweeHierarchyBuilder {
   private @Nullable RoundingParams mRoundingParams;
 
   public GenericDraweeHierarchyBuilder(Resources resources) {
+    this(resources, null);
+  }
+
+  /**
+   * Uses the supplied theme to resolve drawable resource IDs in this builder and in hierarchies
+   * built from it. Pass the resources and theme of the view's context to resolve theme attributes.
+   */
+  public GenericDraweeHierarchyBuilder(Resources resources, @Nullable Resources.Theme theme) {
     mResources = resources;
+    mTheme = theme;
     init();
   }
 
@@ -123,6 +133,10 @@ public class GenericDraweeHierarchyBuilder {
    */
   public Resources getResources() {
     return mResources;
+  }
+
+  @Nullable Resources.Theme getTheme() {
+    return mTheme;
   }
 
   /**
@@ -180,7 +194,7 @@ public class GenericDraweeHierarchyBuilder {
    * @return modified instance of this builder
    */
   public GenericDraweeHierarchyBuilder setPlaceholderImage(int resourceId) {
-    mPlaceholderImage = mResources.getDrawable(resourceId);
+    mPlaceholderImage = mResources.getDrawable(resourceId, mTheme);
     return this;
   }
 
@@ -231,7 +245,7 @@ public class GenericDraweeHierarchyBuilder {
    */
   public GenericDraweeHierarchyBuilder setPlaceholderImage(
       int resourceId, @Nullable ScalingUtils.ScaleType placeholderImageScaleType) {
-    mPlaceholderImage = mResources.getDrawable(resourceId);
+    mPlaceholderImage = mResources.getDrawable(resourceId, mTheme);
     mPlaceholderImageScaleType = placeholderImageScaleType;
     return this;
   }
@@ -254,7 +268,7 @@ public class GenericDraweeHierarchyBuilder {
    * @return modified instance of this builder
    */
   public GenericDraweeHierarchyBuilder setRetryImage(int resourceId) {
-    mRetryImage = mResources.getDrawable(resourceId);
+    mRetryImage = mResources.getDrawable(resourceId, mTheme);
     return this;
   }
 
@@ -305,7 +319,7 @@ public class GenericDraweeHierarchyBuilder {
    */
   public GenericDraweeHierarchyBuilder setRetryImage(
       int resourceId, @Nullable ScalingUtils.ScaleType retryImageScaleType) {
-    mRetryImage = mResources.getDrawable(resourceId);
+    mRetryImage = mResources.getDrawable(resourceId, mTheme);
     mRetryImageScaleType = retryImageScaleType;
     return this;
   }
@@ -328,7 +342,7 @@ public class GenericDraweeHierarchyBuilder {
    * @return modified instance of this builder
    */
   public GenericDraweeHierarchyBuilder setFailureImage(int resourceId) {
-    mFailureImage = mResources.getDrawable(resourceId);
+    mFailureImage = mResources.getDrawable(resourceId, mTheme);
     return this;
   }
 
@@ -379,7 +393,7 @@ public class GenericDraweeHierarchyBuilder {
    */
   public GenericDraweeHierarchyBuilder setFailureImage(
       int resourceId, @Nullable ScalingUtils.ScaleType failureImageScaleType) {
-    mFailureImage = mResources.getDrawable(resourceId);
+    mFailureImage = mResources.getDrawable(resourceId, mTheme);
     mFailureImageScaleType = failureImageScaleType;
     return this;
   }
@@ -402,7 +416,7 @@ public class GenericDraweeHierarchyBuilder {
    * @return modified instance of this builder
    */
   public GenericDraweeHierarchyBuilder setProgressBarImage(int resourceId) {
-    mProgressBarImage = mResources.getDrawable(resourceId);
+    mProgressBarImage = mResources.getDrawable(resourceId, mTheme);
     return this;
   }
 
@@ -453,7 +467,7 @@ public class GenericDraweeHierarchyBuilder {
    */
   public GenericDraweeHierarchyBuilder setProgressBarImage(
       int resourceId, @Nullable ScalingUtils.ScaleType progressBarImageScaleType) {
-    mProgressBarImage = mResources.getDrawable(resourceId);
+    mProgressBarImage = mResources.getDrawable(resourceId, mTheme);
     mProgressBarImageScaleType = progressBarImageScaleType;
     return this;
   }
