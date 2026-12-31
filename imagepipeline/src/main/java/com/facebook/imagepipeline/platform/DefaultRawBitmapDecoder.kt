@@ -14,6 +14,7 @@ import android.graphics.ColorSpace
 import android.graphics.Rect
 import android.os.Build
 import androidx.core.util.Pools
+import com.facebook.common.internal.Preconditions
 import com.facebook.common.logging.FLog
 import com.facebook.common.memory.DecodeBufferHelper
 import com.facebook.common.streams.LimitedInputStream
@@ -318,7 +319,7 @@ class DefaultRawBitmapDecoder(
             FrescoSystrace.traceSection("BitmapPool#get") {
               bitmapPool.get(sizeInBytes)
             }
-        bitmapToReuse = pooledBitmap ?: throw NullPointerException("BitmapPool.get returned null")
+        bitmapToReuse = Preconditions.checkNotNull(pooledBitmap, "BitmapPool.get returned null")
       }
     }
 
